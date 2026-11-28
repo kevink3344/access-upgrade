@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import type { FormPage, FormPreviewState, FormQuestion, PublicLinkState } from '@pe/shared';
@@ -90,6 +90,7 @@ function QuestionField({
             onAgencyLabel(lbl);
           }}
           describedBy={describedBy}
+          invalid={!!err}
         />
       ) : q.fieldType === 'longtext' ? (
         <textarea
@@ -375,6 +376,13 @@ export function PublicRegisterPage({
   const [agencyLabels, setAgencyLabels] = useState<Record<string, string>>({});
   /** Which page of a paginated form is showing. 0 = the first page. */
   const [pageIndex, setPageIndex] = useState(0);
+  /**
+   * "Please complete the highlighted field" shown at the top of the form.
+   *
+   * A long page can fail validation on a field that is scrolled out of view;
+   * without this the visitor sees nothing change and assumes it submitted.
+   */
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['public-link', slug],
@@ -467,25 +475,64 @@ export function PublicRegisterPage({
     return { builtIn, answers: answerErrs };
   }
 
+  /**
+   * Brings the first problem into view.
+   *
+   * Scrolling to the first `.error` is not enough: on a long page the failed
+   * field is often above the fold, so the visitor sees nothing happen and
+   * concludes the form submitted. The field itself is the anchor — it is
+   * marked `aria-invalid` by every control — and the summary is the fallback.
+   */
+  function focusFirstProblem() {
+    requestAnimationFrame(() => {
+      const target =
+        document.querySelector('.public-form [aria-invalid="true"]') ??
+        document.querySelector('.public-form .error');
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    });
+  }
+
+  /**
+   * Sets the "please complete…" banner and scrolls the form to the top.
+   *
+   * The banner is rendered above the form, so the visitor sees it even when
+   * the failed field is below the fold — the case that looked like a submit.
+   */
+  function showPageProblem(count: number) {
+    const message =
+      count === 1
+        ? 'Please complete the highlighted field before continuing.'
+        : `Please complete the ${count} highlighted fields before continuing.`;
+    setPageError(message);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    focusFirstProblem();
+  }
+
   /** Next: check this page, then move on. The form is only sent at the end. */
   function goNext(checkBuiltIn: boolean) {
     const { builtIn, answers: answerErrs } = validatePage(checkBuiltIn);
     setErrors(builtIn);
     setAnswerErrors(answerErrs);
-    if (Object.keys(builtIn).length > 0 || Object.keys(answerErrs).length > 0) {
-      // Bring the first problem into view rather than leaving the visitor
-      // hunting for it above the fold.
-      requestAnimationFrame(() => {
-        document.querySelector('.public-form .error')?.scrollIntoView({ block: 'center' });
-      });
+    const problemCount = Object.keys(builtIn).length + Object.keys(answerErrs).length;
+    if (problemCount > 0) {
+      showPageProblem(problemCount);
       return;
     }
+    setPageError(null);
     setPageIndex((i) => Math.min(i + 1, formPages.length - 1));
     window.scrollTo({ top: 0 });
   }
 
+  function handleNextClick(event: MouseEvent<HTMLButtonElement>, checkBuiltIn: boolean) {
+    // React can reuse this button as the submit button before the click default action runs.
+    event.preventDefault();
+    goNext(checkBuiltIn);
+  }
+
   function goBack() {
     setPageIndex((i) => Math.max(i - 1, 0));
+    setPageError(null);
     window.scrollTo({ top: 0 });
   }
 
@@ -777,7 +824,22 @@ export function PublicRegisterPage({
             </p>
           )}
 
-          {paged && <FormSteps pages={formPages} current={pageIndex} onGoTo={setPageIndex} />}
+          {paged && (
+            <FormSteps
+              pages={formPages}
+              current={pageIndex}
+              onGoTo={(i) => {
+                setPageIndex(i);
+                setPageError(null);
+              }}
+            />
+          )}
+
+          {pageError && (
+            <div className="alert alert-error" role="alert">
+              <span>{pageError}</span>
+            </div>
+          )}
 
           {formError && (
             <div className="alert alert-error" role="alert">
@@ -830,7 +892,11 @@ export function PublicRegisterPage({
                 </button>
               )}
               {!isLastPage ? (
-                <button type="button" className="btn btn-primary" onClick={() => goNext(false)}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={(event) => handleNextClick(event, false)}
+                >
                   Next
                 </button>
               ) : (
@@ -929,7 +995,22 @@ export function PublicRegisterPage({
           </p>
         )}
 
-        {paged && <FormSteps pages={formPages} current={pageIndex} onGoTo={setPageIndex} />}
+        {paged && (
+          <FormSteps
+            pages={formPages}
+            current={pageIndex}
+            onGoTo={(i) => {
+              setPageIndex(i);
+              setPageError(null);
+            }}
+          />
+        )}
+
+        {pageError && (
+          <div className="alert alert-error" role="alert">
+            <span>{pageError}</span>
+          </div>
+        )}
 
         {formError && (
           <div className="alert alert-error" role="alert">
@@ -1174,7 +1255,11 @@ export function PublicRegisterPage({
               </button>
             )}
             {!isLastPage ? (
-              <button type="button" className="btn btn-primary" onClick={() => goNext(true)}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={(event) => handleNextClick(event, true)}
+              >
                 Next
               </button>
             ) : (

@@ -9,6 +9,8 @@ interface Props {
   disabled?: boolean;
   placeholder?: string;
   describedBy?: string;
+  /** Marks the field invalid, so the failed control can be found and focused. */
+  invalid?: boolean;
 }
 
 /**
@@ -27,6 +29,7 @@ export function AgencyPicker({
   disabled,
   placeholder = 'Start typing your school…',
   describedBy,
+  invalid = false,
 }: Props) {
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState<{ id: number; label: string }[]>([]);
@@ -80,6 +83,8 @@ export function AgencyPicker({
         autoComplete="off"
         disabled={disabled}
         aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
+        aria-required={invalid || undefined}
       />
       {options.length > 0 && (
         <ul className="typeahead-list" role="listbox">
