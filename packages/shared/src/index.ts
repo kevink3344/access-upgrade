@@ -1154,6 +1154,12 @@ export interface FormPreviewState extends PublicLinkState {
     versionNumber: number | null;
     isPublished: boolean;
   };
+  /**
+   * True when `workshop` is a stand-in — the form has no live link yet, so the
+   * preview borrows the next workshop on the calendar. The page says so rather
+   * than presenting it as the form's own workshop.
+   */
+  workshopSample?: boolean;
 }
 
 /** Header image state for the form editor. */

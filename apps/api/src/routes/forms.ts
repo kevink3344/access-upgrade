@@ -728,6 +728,120 @@ function allowPreviewToken(req: express.Request, _res: express.Response, next: e
   next();
 }
 
+/** The workshop block of the public payload, as the public page renders it. */
+type PreviewWorkshop = {
+  title: string | null;
+  code: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  room: number | null;
+  location: string | null;
+  cost: number | null;
+  credit: string | null;
+  ceus: number | null;
+};
+
+/** Used only when the calendar has nothing to stand in with. */
+const EMPTY_PREVIEW_WORKSHOP: PreviewWorkshop = {
+  title: null,
+  code: null,
+  startDate: null,
+  endDate: null,
+  startTime: null,
+  endTime: null,
+  room: null,
+  location: null,
+  cost: null,
+  credit: null,
+  ceus: null,
+};
+
+/** The columns every preview workshop query returns, in the public shape. */
+type PreviewWorkshopRow = {
+  WorkshopName: string | null;
+  WorkshopCode: string | null;
+  StartDate: Date | null;
+  EndDate: Date | null;
+  StartTime: string | null;
+  EndTime: string | null;
+  Room: number | null;
+  Cost1: number | null;
+  CreditPossible: string | null;
+  SessionCeus: number | null;
+  AgencyName: string | null;
+};
+
+const PREVIEW_WORKSHOP_COLUMNS = `
+  w.WorkshopCode, n.WorkshopName, w.StartDate, w.EndDate,
+  CONVERT(NVARCHAR(5), w.StartTime, 108) AS StartTime,
+  CONVERT(NVARCHAR(5), w.EndTime, 108)   AS EndTime,
+  w.Room, w.Cost1, w.CreditPossible, w.SessionCeus, a.AgencyName`;
+
+const PREVIEW_WORKSHOP_JOINS = `
+  FROM core.Workshop w
+  LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
+  LEFT JOIN core.Agency a ON a.AgencyID = w.AgencyID`;
+
+function toPreviewWorkshop(row: PreviewWorkshopRow): PreviewWorkshop {
+  return {
+    title: row.WorkshopName,
+    code: row.WorkshopCode,
+    startDate: row.StartDate?.toISOString().slice(0, 10) ?? null,
+    endDate: row.EndDate?.toISOString().slice(0, 10) ?? null,
+    startTime: row.StartTime,
+    endTime: row.EndTime,
+    room: row.Room,
+    location: row.AgencyName,
+    cost: row.Cost1,
+    credit: row.CreditPossible,
+    ceus: row.SessionCeus === null ? null : Math.round(row.SessionCeus * 100) / 100,
+  };
+}
+
+/**
+ * The workshop this form is published against, via a live registration link.
+ *
+ * A link pins a form version, so the form is matched through its versions.
+ * Links with no workshop (a standalone training request) are skipped — they
+ * have nothing to describe.
+ */
+async function workshopForPreview(formTemplateId: number): Promise<PreviewWorkshop | null> {
+  const r = await query<PreviewWorkshopRow>(
+    `SELECT TOP 1 ${PREVIEW_WORKSHOP_COLUMNS}
+       ${PREVIEW_WORKSHOP_JOINS}
+       JOIN core.WorkshopRegistrationLink l ON l.WorkshopID = w.WorkshopID
+       JOIN core.FormTemplateVersion v ON v.FormTemplateVersionID = l.FormTemplateVersionID
+      WHERE v.FormTemplateID = @id
+        AND l.IsActive = 1 AND l.RevokedAt IS NULL
+      ORDER BY l.RegistrationLinkID DESC`,
+    { id: { type: sql.Int, value: formTemplateId } },
+  );
+  const row = r.recordset[0];
+  return row ? toPreviewWorkshop(row) : null;
+}
+
+/**
+ * A stand-in workshop for a form that has no live link yet.
+ *
+ * The next workshop open for registration is the closest honest stand-in: it
+ * is real, current, and shows every detail line the public page can print.
+ * Falls back to the next scheduled workshop so the card is never empty while
+ * the calendar has something on it.
+ */
+async function sampleWorkshopForPreview(): Promise<PreviewWorkshop | null> {
+  const r = await query<PreviewWorkshopRow>(
+    `SELECT TOP 1 ${PREVIEW_WORKSHOP_COLUMNS}
+       ${PREVIEW_WORKSHOP_JOINS}
+      WHERE w.StartDate >= CAST(SYSUTCDATETIME() AS DATE)
+        AND w.IsCancelled = 0 AND w.IsClosed = 0
+      ORDER BY w.IsRegistrationOpen DESC, w.StartDate, w.WorkshopID`,
+  );
+  const row = r.recordset[0];
+  return row ? toPreviewWorkshop(row) : null;
+}
+
 /**
  * @openapi
  * /api/forms/{id}/preview:
@@ -803,6 +917,16 @@ formsRouter.get(
     const version = versionId === null ? null : await getVersion(versionId);
     const header = await headerState(id);
 
+    /**
+     * A form template is not tied to a workshop — a link is — so the preview
+     * borrows the workshop from a live link that uses this form. That is the
+     * workshop a family would actually see, and it keeps the preview's header
+     * card matching the live page instead of printing a bare "Workshop —".
+     * With no such link, it falls back to the next workshop on the calendar.
+     */
+    const linked = await workshopForPreview(id);
+    const workshop = linked ?? (await sampleWorkshopForPreview());
+
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       state: 'open',
@@ -820,19 +944,8 @@ formsRouter.get(
         versionNumber: version?.versionNumber ?? null,
         isPublished: version?.publishedAt !== null && version?.publishedAt !== undefined,
       },
-      workshop: {
-        title: null,
-        code: null,
-        startDate: null,
-        endDate: null,
-        startTime: null,
-        endTime: null,
-        room: null,
-        location: null,
-        cost: null,
-        credit: null,
-        ceus: null,
-      },
+      workshop: workshop ?? EMPTY_PREVIEW_WORKSHOP,
+      workshopSample: linked === null && workshop !== null,
     });
   } catch (err) {
     next(err);

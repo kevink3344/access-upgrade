@@ -237,7 +237,7 @@ function FormSteps({
 }
 
 function fmtDate(iso: string | null): string {
-  if (!iso) return 'â€”';
+  if (!iso) return '—';
   return new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', {
     weekday: 'short',
     month: 'long',
@@ -700,7 +700,15 @@ export function PublicRegisterPage({
 
   const link = page as PublicLinkState;
 
-  if (link.state === 'revoked') {
+  /**
+   * A staff preview is always the open state so the form itself can be seen —
+   * but a workshop whose registration has closed still shows its details,
+   * because that is what the page would print. Only a real visitor is turned
+   * away, and only when there is a link to be turned away from.
+   */
+  const state = readOnly ? 'open' : link.state;
+
+  if (state === 'revoked') {
     return (
       <Terminal
         title="This link is no longer valid"
@@ -709,7 +717,7 @@ export function PublicRegisterPage({
     );
   }
 
-  if (link.state === 'closed') {
+  if (state === 'closed') {
     return (
       <Terminal
         title="Registration is closed"
@@ -718,7 +726,7 @@ export function PublicRegisterPage({
     );
   }
 
-  if (link.state === 'not-yet-open') {
+  if (state === 'not-yet-open') {
     return (
       <Terminal
         title="Registration has not opened yet"
@@ -727,7 +735,7 @@ export function PublicRegisterPage({
     );
   }
 
-  if (link.state === 'full' || done) {
+  if (state === 'full' || done) {
     // A standalone form has no seats, so a successful submission is the only
     // thing that reaches here.
     if (done && link.kind === 'trainingRequest') {
@@ -928,6 +936,15 @@ export function PublicRegisterPage({
 
   return (
     <PublicChrome>
+      {/* A preview of a form with no live link borrows a workshop so the
+          header card is not blank. Say so, or staff will think it is theirs. */}
+      {preview?.workshopSample && (
+        <p className="preview-note" role="note">
+          No registration link uses this form yet, so the workshop details
+          below are from the next workshop on the calendar. They are not part
+          of this form.
+        </p>
+      )}
       <div className="public-card">
         <PublicBrand
           imageUrl={link.headerImageUrl}
@@ -955,7 +972,7 @@ export function PublicRegisterPage({
               <dt>Time</dt>
               <dd>
                 {fmtTime(w.startTime)}
-                {w.endTime ? ` â€“ ${fmtTime(w.endTime)}` : ''}
+                {w.endTime ? ` – ${fmtTime(w.endTime)}` : ''}
               </dd>
             </div>
           )}

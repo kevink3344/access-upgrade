@@ -358,6 +358,19 @@
   color: var(--text-heading);
 }
 
+/* Explains a stand-in workshop inside a preview. Sits in the public page's
+   column, so it is styled like the page rather than like a staff banner. */
+.preview-note {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-neutral);
+  color: var(--text-body);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 /* ---------- main ---------- */
 .main {
   display: flex;
