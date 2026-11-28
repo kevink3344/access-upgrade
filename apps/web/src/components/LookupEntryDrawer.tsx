@@ -58,11 +58,16 @@ export function LookupEntryDrawer({
       return;
     }
     if (!existing) return;
+    // The API aliases the label column to `label`, so it is not also present
+    // under its own column name. The label field takes its value from there.
+    const labelKey = defs[0]?.key;
     setForm(
       Object.fromEntries(
         defs.map((f) => [
           f.key,
-          f.type === 'boolean' ? existing[f.key] === true : String(existing[f.key] ?? ''),
+          f.type === 'boolean'
+            ? existing[f.key] === true
+            : String((f.key === labelKey ? existing.label : existing[f.key]) ?? ''),
         ]),
       ),
     );

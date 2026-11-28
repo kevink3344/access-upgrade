@@ -481,9 +481,21 @@ export function WorkshopDrawer({
                   onChange={(e) => set('categoryId', e.target.value)}
                 >
                   <option value="">— none —</option>
-                  {categories?.data.map((c) => (
-                    <option key={c.id} value={c.id}>{c.label}</option>
-                  ))}
+                  {/* Inactive categories stay in the list for the workshop
+                      that already uses one, so opening and saving an old
+                      workshop does not silently clear its category. */}
+                  {(categories?.data ?? [])
+                    .filter(
+                      (c) =>
+                        c.IsInUse !== false ||
+                        (form.categoryId !== undefined && String(c.id) === form.categoryId),
+                    )
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                        {c.IsInUse === false ? ' (inactive)' : ''}
+                      </option>
+                    ))}
                 </select>
               </div>
             </fieldset>

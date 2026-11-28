@@ -66,8 +66,12 @@ const LOOKUPS: Record<string, LookupDef> = {
     fields: [
       { column: 'CategoryCode', label: 'Category code', max: 50, required: true },
       { column: 'CategoryType', label: 'Type', max: 10 },
-      { column: 'IsInUse', label: 'In use', max: 0, type: 'boolean' },
+      // The column is legacy-named IsInUse, but it means "offer this in the
+      // dropdowns". Unchecking it hides the category from new workshops
+      // without breaking the ones already filed under it.
+      { column: 'IsInUse', label: 'Active', max: 0, type: 'boolean' },
     ],
+    note: 'Inactive categories are hidden from the workshop form. Workshops already filed under one keep it.',
   },
   cities: {
     table: 'ref.City',
@@ -210,7 +214,8 @@ const LOOKUPS: Record<string, LookupDef> = {
     // or last year, not 2006-07.
     orderBy: 'SchoolYearID DESC',
     // The calendar needs to know which year is current and where it starts
-    // and ends, so it can open on something meaningful.
+    // and ends, so it can open on something meaningful. The editable columns
+    // (SchoolYear, IsPastYear) are always returned; these are extra.
     extraColumns: {
       isPastYear: 'IsPastYear',
       beginDate: 'BeginDate',
@@ -319,11 +324,18 @@ lookupsRouter.get('/:name', requireAuth, async (req, res, next) => {
 
     // Table and column names come from the whitelist above, never from input.
     const orderBy = def.orderBy ?? def.labelColumn;
+    // Every editable column is returned, keyed by its own column name, so the
+    // drawer can seed its inputs from the row. Without this the edit form
+    // opened blank and saving would have written the empty values back.
+    const columns = (def.fields ?? [])
+      .filter((f) => f.column !== def.idColumn && f.column !== def.labelColumn)
+      .map((f) => `, ${f.column} AS ${f.column}`);
+    // Non-editable columns some screens need, aliased to their camelCase names.
     const extras = Object.entries(def.extraColumns ?? {})
-      .map(([alias, col]) => `, ${col} AS ${alias}`)
-      .join('');
+      .filter(([, col]) => !columns.some((c) => c.endsWith(`AS ${col}`)))
+      .map(([alias, col]) => `, ${col} AS ${alias}`);
     const result = await query<{ id: number; label: string | null }>(
-      `SELECT ${def.idColumn} AS id, ${def.labelColumn} AS label${extras}
+      `SELECT ${def.idColumn} AS id, ${def.labelColumn} AS label${columns.join('')}${extras.join('')}
          FROM ${def.table}
         ORDER BY ${orderBy}`,
     );
