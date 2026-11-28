@@ -58,7 +58,7 @@ They are **not** in the repository — `apps/api/.env` is local only.
 | `AZURE_SQL_USER` | *(SQL admin user)* |
 | `AZURE_SQL_PASSWORD` | *(SQL admin password)* |
 | `JWT_SECRET` | 32+ random characters |
-| `WEB_ORIGIN` | `https://projelmt-dev.azurewebsites.net` |
+| `WEB_ORIGIN` | `https://projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net` |
 | `SUPER_ADMIN_EMAIL` | `admin@oracleinsights.local` |
 | `SUPER_ADMIN_PASSWORD` | *(initial admin password)* |
 | `MODE` | `TEST SITE` for test, **blank** for production |
@@ -120,7 +120,7 @@ rather than the whole app failing to boot. Previews never depend on the browser.
 To confirm on a deployed environment:
 
 ```bash
-curl -H "Authorization: Bearer <token>" https://projelmt-dev.azurewebsites.net/api/certificates/capabilities
+curl -H "Authorization: Bearer <token>" https://projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net/api/certificates/capabilities
 # {"pdfRendering":true,"browserPath":"/home/site/wwwroot/.cache/puppeteer/chrome/..."}
 ```
 
@@ -162,13 +162,13 @@ returns a 500.
 ## Verifying a deploy
 
 ```bash
-curl https://projelmt-dev.azurewebsites.net/health
+curl https://projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net/health
 # {"status":"ok",...}
 
-curl -I https://projelmt-dev.azurewebsites.net/
+curl -I https://projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net/
 # 200, content-type: text/html
 
-curl -I https://projelmt-dev.azurewebsites.net/workshops
+curl -I https://projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net/workshops
 # 200, text/html  (SPA fallback, not a 404)
 ```
 
@@ -177,7 +177,7 @@ To confirm a specific route reached the slot, ask for it unauthenticated. A
 there — which points at the deploy, not at the request:
 
 ```bash
-curl -o /dev/null -w "%{http_code}\n" https://projelmt-dev.azurewebsites.net/api/calendar/settings
+curl -o /dev/null -w "%{http_code}\n" https://projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net/api/calendar/settings
 # 401 = deployed, 404 = not deployed
 ```
 
