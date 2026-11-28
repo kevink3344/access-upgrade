@@ -128,8 +128,8 @@ export function WorkshopCalendar({
                       e.capacity ? ` — ${e.registered}/${e.capacity}` : ''
                     }`}
                   >
-                    <span className="cal-chip-code">{e.workshopCode ?? '—'}</span>
                     <span className="cal-chip-name">{e.workshopName ?? 'Untitled'}</span>
+                    <span className="cal-chip-code">{e.workshopCode ?? '—'}</span>
                   </button>
                 ))}
                 {items.length > 3 && (
