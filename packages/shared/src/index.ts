@@ -60,6 +60,16 @@ export interface DashboardSummary {
     registrations: number[];
     revenue: number[];
   };
+  /**
+   * The same history for the current school year (July to June), keyed by
+   * calendar month so the sparkline can label each point. The card totals are
+   * school-year figures, so this is the line that adds up to them.
+   */
+  schoolYearMonthly: {
+    workshops: number[];
+    registrations: number[];
+    revenue: number[];
+  };
   upcomingWorkshops: UpcomingWorkshop[];
   trainingRequests: {
     /** Every request on file, active or not. */

@@ -75,13 +75,19 @@ dashboardRouter.get('/', requireAuth, async (_req, res, next) => {
 
     const ys = yearStats?.recordset[0] ?? { Workshops: 0, Registrations: 0, Participants: 0, Revenue: 0 };
 
-    // Calendar-year history for the stat cards' sparklines. One query per
-    // card's own rule, so each line agrees with the number above it:
-    // workshops by start date, registrations by registration date, revenue
-    // by registration date (excluding cancellations, like the year figure).
-    // SYSUTCDATETIME() matches the rest of this route, which treats dates as UTC.
+    // History for the stat cards' sparklines. One query per card's own rule,
+    // so each line agrees with the number above it: workshops by start date,
+    // registrations by registration date, revenue by registration date
+    // (excluding cancellations, like the year figure).
+    //
+    // Two windows are computed from the same rows, because the cards can show
+    // either: the calendar year (Jan–Dec) and the school year (Jul–Jun). The
+    // school year is the one the cards' own totals use, so its line is the
+    // one that adds up to the number above it. SYSUTCDATETIME() matches the
+    // rest of this route, which treats dates as UTC.
     const history = await query<{
       Kind: string;
+      Window: string;
       MonthNo: number;
       Total: number;
     }>(`
@@ -90,46 +96,79 @@ dashboardRouter.get('/', requireAuth, async (_req, res, next) => {
         UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
         UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
       ),
-      YearStart AS (
-        SELECT DATEFROMPARTS(YEAR(SYSUTCDATETIME()), 1, 1) AS D
+      Windows AS (
+        SELECT 'calendar' AS WindowName,
+               DATEFROMPARTS(YEAR(SYSUTCDATETIME()), 1, 1) AS D
+        UNION ALL
+        -- July starts the school year, so it is month 1 of this window.
+        SELECT 'school',
+               DATEFROMPARTS(
+                 CASE WHEN MONTH(SYSUTCDATETIME()) >= 7
+                      THEN YEAR(SYSUTCDATETIME()) ELSE YEAR(SYSUTCDATETIME()) - 1 END,
+                 7, 1)
       ),
       WorkshopCounts AS (
-        SELECT MONTH(w.StartDate) AS MonthNo, COUNT(*) AS Total
-          FROM core.Workshop w, YearStart
-         WHERE w.StartDate >= YearStart.D
-           AND w.StartDate < DATEADD(YEAR, 1, YearStart.D)
-         GROUP BY MONTH(w.StartDate)
+        SELECT x.WindowName, MONTH(w.StartDate) AS MonthNo, COUNT(*) AS Total
+          FROM core.Workshop w
+          CROSS JOIN Windows x
+         WHERE w.StartDate >= x.D
+           AND w.StartDate < DATEADD(YEAR, 1, x.D)
+           -- The school-year window counts by the workshop's own SchoolYearID,
+           -- the same rule as the card total above it. A workshop created
+           -- without a school year would otherwise make the line disagree
+           -- with the number it sits under.
+           AND (x.WindowName = 'calendar' OR w.SchoolYearID = @sy)
+         GROUP BY x.WindowName, MONTH(w.StartDate)
       ),
       RegistrationCounts AS (
-        SELECT MONTH(r.RegistrationDate) AS MonthNo, COUNT(*) AS Total
-          FROM core.Registration r, YearStart
-         WHERE r.RegistrationDate >= YearStart.D
-           AND r.RegistrationDate < DATEADD(YEAR, 1, YearStart.D)
+        SELECT x.WindowName, MONTH(r.RegistrationDate) AS MonthNo, COUNT(*) AS Total
+          FROM core.Registration r
+          JOIN core.Workshop w ON w.WorkshopID = r.WorkshopID
+          CROSS JOIN Windows x
+         WHERE r.RegistrationDate >= x.D
+           AND r.RegistrationDate < DATEADD(YEAR, 1, x.D)
            AND r.IsCancelled = 0
-         GROUP BY MONTH(r.RegistrationDate)
+           -- Same rule as the card total: the workshop's school year, not the
+           -- date the registration happened to be keyed in.
+           AND (x.WindowName = 'calendar' OR w.SchoolYearID = @sy)
+         GROUP BY x.WindowName, MONTH(r.RegistrationDate)
       ),
       Revenue AS (
-        SELECT MONTH(r.RegistrationDate) AS MonthNo, ISNULL(SUM(r.PaidAmount), 0) AS Total
-          FROM core.Registration r, YearStart
-         WHERE r.RegistrationDate >= YearStart.D
-           AND r.RegistrationDate < DATEADD(YEAR, 1, YearStart.D)
+        SELECT x.WindowName, MONTH(r.RegistrationDate) AS MonthNo,
+               ISNULL(SUM(r.PaidAmount), 0) AS Total
+          FROM core.Registration r
+          JOIN core.Workshop w ON w.WorkshopID = r.WorkshopID
+          CROSS JOIN Windows x
+         WHERE r.RegistrationDate >= x.D
+           AND r.RegistrationDate < DATEADD(YEAR, 1, x.D)
            AND r.IsCancelled = 0
-         GROUP BY MONTH(r.RegistrationDate)
+           AND (x.WindowName = 'calendar' OR w.SchoolYearID = @sy)
+         GROUP BY x.WindowName, MONTH(r.RegistrationDate)
       )
-      SELECT 'workshops' AS Kind, m.MonthNo, ISNULL(c.Total, 0) AS Total
-        FROM Months m LEFT JOIN WorkshopCounts c ON c.MonthNo = m.MonthNo
+      SELECT 'workshops' AS Kind, x.WindowName AS Window, m.MonthNo, ISNULL(c.Total, 0) AS Total
+        FROM Windows x CROSS JOIN Months m
+        LEFT JOIN WorkshopCounts c ON c.WindowName = x.WindowName AND c.MonthNo = m.MonthNo
       UNION ALL
-      SELECT 'registrations', m.MonthNo, ISNULL(c.Total, 0)
-        FROM Months m LEFT JOIN RegistrationCounts c ON c.MonthNo = m.MonthNo
+      SELECT 'registrations', x.WindowName, m.MonthNo, ISNULL(c.Total, 0)
+        FROM Windows x CROSS JOIN Months m
+        LEFT JOIN RegistrationCounts c ON c.WindowName = x.WindowName AND c.MonthNo = m.MonthNo
       UNION ALL
-      SELECT 'revenue', m.MonthNo, ISNULL(c.Total, 0)
-        FROM Months m LEFT JOIN Revenue c ON c.MonthNo = m.MonthNo
-      ORDER BY Kind, MonthNo
-    `);
+      SELECT 'revenue', x.WindowName, m.MonthNo, ISNULL(c.Total, 0)
+        FROM Windows x CROSS JOIN Months m
+        LEFT JOIN Revenue c ON c.WindowName = x.WindowName AND c.MonthNo = m.MonthNo
+      ORDER BY Kind, Window, MonthNo
+    `, yearParams);
 
-    const series = (kind: 'workshops' | 'registrations' | 'revenue') =>
+    /**
+     * One window's 12 points for a card, January first.
+     *
+     * The school-year window is keyed by calendar month, so the array is read
+     * back in calendar order and the UI rotates it — that keeps the labels on
+     * the sparkline ("Jan … Dec") honest for both windows.
+     */
+    const series = (kind: 'workshops' | 'registrations' | 'revenue', window: string) =>
       history.recordset
-        .filter((r) => r.Kind === kind)
+        .filter((r) => r.Kind === kind && r.Window === window)
         .sort((a, b) => a.MonthNo - b.MonthNo)
         .map((r) => (kind === 'revenue' ? Number(r.Total) : Number(r.Total) || 0));
 
@@ -249,9 +288,14 @@ dashboardRouter.get('/', requireAuth, async (_req, res, next) => {
       },
       monthly: {
         year: new Date().getUTCFullYear(),
-        workshops: series('workshops'),
-        registrations: series('registrations'),
-        revenue: series('revenue'),
+        workshops: series('workshops', 'calendar'),
+        registrations: series('registrations', 'calendar'),
+        revenue: series('revenue', 'calendar'),
+      },
+      schoolYearMonthly: {
+        workshops: series('workshops', 'school'),
+        registrations: series('registrations', 'school'),
+        revenue: series('revenue', 'school'),
       },
       upcomingWorkshops,
       trainingRequests: {

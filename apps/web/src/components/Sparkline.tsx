@@ -7,8 +7,8 @@ const HEIGHT = 44;
 const PAD = 3;
 
 /**
- * A 12-point trend line for a stat card: one point per month of the current
- * calendar year, with the month-to-date value as the last point.
+ * A 12-point trend line for a stat card: one point per month, with the
+ * month-to-date value as the last point.
  *
  * Drawn as inline SVG rather than a chart library — it has no axes, no
  * tooltip and no legend, and a full chart component would pull a layout
@@ -18,12 +18,18 @@ export function Sparkline({
   values,
   label,
   format = (v) => v.toLocaleString('en-US'),
+  startMonth = 1,
 }: {
-  /** Twelve monthly values, January first. */
+  /** Twelve monthly values. */
   values: number[];
   /** What the values count, for the accessible summary. */
   label: string;
   format?: (v: number) => string;
+  /**
+   * Calendar month the first value belongs to, 1 = January. The school year
+   * starts in July, so its series begins at 7 rather than being rotated.
+   */
+  startMonth?: number;
 }) {
   const gradientId = useId();
 
@@ -35,7 +41,9 @@ export function Sparkline({
   const line = points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
   const area = `${PAD},${HEIGHT} ${line} ${(PAD + (values.length - 1) * step).toFixed(1)},${HEIGHT}`;
 
-  const summary = values.map((v, i) => `${MONTHS[i]} ${format(v)}`).join(', ');
+  const summary = values
+    .map((v, i) => `${MONTHS[(startMonth - 1 + i) % 12]} ${format(v)}`)
+    .join(', ');
 
   return (
     <svg

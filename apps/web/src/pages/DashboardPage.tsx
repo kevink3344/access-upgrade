@@ -1,10 +1,35 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { DashboardSummary, UpcomingWorkshop } from '@pe/shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { AppShell } from '../components/AppShell';
 import { Sparkline } from '../components/Sparkline';
+
+/**
+ * Which window the stat cards report. "Month" is the current calendar month;
+ * "Year" is the current school year, which is what the cards have always
+ * shown and what the school-year label under the title refers to.
+ */
+type Range = 'month' | 'year';
+
+const RANGES: { key: Range; label: string }[] = [
+  { key: 'month', label: 'Month' },
+  { key: 'year', label: 'Year' },
+];
+
+const RANGE_KEY = 'pe.dashboard.range';
+
+function readRange(): Range {
+  try {
+    return localStorage.getItem(RANGE_KEY) === 'month' ? 'month' : 'year';
+  } catch {
+    return 'year';
+  }
+}
+
+/** Calendar month today, 1-based — the index of "this month" in a series. */
+const thisMonth = new Date().getMonth() + 1;
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '—';
@@ -96,8 +121,26 @@ function StatCard({
 }
 
 function DashboardBody({ data, firstName }: { data: DashboardSummary; firstName?: string }) {
-  const { schoolYear, counts, currentYear, monthly, upcomingWorkshops, trainingRequests, recentActivity } = data;
-  const historyLabel = `by month, ${monthly.year}`;
+  const { schoolYear, counts, currentYear, monthly, schoolYearMonthly, upcomingWorkshops, trainingRequests, recentActivity } = data;
+  const [range, setRange] = useState<Range>(readRange);
+
+  function changeRange(next: Range) {
+    setRange(next);
+    try {
+      localStorage.setItem(RANGE_KEY, next);
+    } catch {
+      // Private mode or a full quota — the choice simply does not persist.
+    }
+  }
+
+  // The card totals are school-year figures, so "Year" is the default and its
+  // line is the one that adds up to the number above it. "Month" is the
+  // calendar year, Jan to Dec.
+  const byYear = range === 'year';
+  const history = byYear ? schoolYearMonthly : monthly;
+  const historyLabel = byYear
+    ? `by month, school year ${schoolYear?.name ?? 'to date'}`
+    : `by month, ${monthly.year}`;
   const trainingLabel = trainingRequests.latestYear
     ? `by month, ${trainingRequests.latestYear}`
     : 'by month';
@@ -112,42 +155,61 @@ function DashboardBody({ data, firstName }: { data: DashboardSummary; firstName?
             {counts.workshops.toLocaleString()} workshops · {counts.registrations.toLocaleString()} registrations
           </p>
         </div>
+        <div className="segmented" role="group" aria-label="Stat card period">
+          {RANGES.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              className={range === r.key ? 'is-active' : ''}
+              aria-pressed={range === r.key}
+              onClick={() => changeRange(r.key)}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="stat-grid">
         <StatCard
-          label="Workshops this year"
-          value={currentYear.workshops.toLocaleString()}
-          sub={`${counts.workshops.toLocaleString()} total`}
+          label={byYear ? 'Workshops this year' : 'Workshops this month'}
+          value={(byYear ? currentYear.workshops : history.workshops[thisMonth - 1]).toLocaleString()}
+          sub={byYear ? `${counts.workshops.toLocaleString()} total` : `${currentYear.workshops.toLocaleString()} this year`}
           to="/workshops"
           sparkline={
-            <Sparkline values={monthly.workshops} label={`Workshops started, ${historyLabel}`} />
-          }
-        />
-        <StatCard
-          label="Registrations this year"
-          value={currentYear.registrations.toLocaleString()}
-          sub={`${counts.registrations.toLocaleString()} total`}
-          accent={2}
-          to="/registrations"
-          sparkline={
             <Sparkline
-              values={monthly.registrations}
-              label={`Registrations taken, ${historyLabel}`}
+              values={history.workshops}
+              label={`Workshops started, ${historyLabel}`}
+              startMonth={byYear ? 7 : 1}
             />
           }
         />
         <StatCard
-          label="Revenue this year"
-          value={fmtMoney(currentYear.revenue)}
-          sub="Collected, excluding cancellations"
+          label={byYear ? 'Registrations this year' : 'Registrations this month'}
+          value={(byYear ? currentYear.registrations : history.registrations[thisMonth - 1]).toLocaleString()}
+          sub={byYear ? `${counts.registrations.toLocaleString()} total` : `${currentYear.registrations.toLocaleString()} this year`}
+          accent={2}
+          to="/registrations"
+          sparkline={
+            <Sparkline
+              values={history.registrations}
+              label={`Registrations taken, ${historyLabel}`}
+              startMonth={byYear ? 7 : 1}
+            />
+          }
+        />
+        <StatCard
+          label={byYear ? 'Revenue this year' : 'Revenue this month'}
+          value={fmtMoney(byYear ? currentYear.revenue : history.revenue[thisMonth - 1])}
+          sub={byYear ? 'Collected, excluding cancellations' : `${fmtMoney(currentYear.revenue)} this year`}
           accent={3}
           to="/payments"
           sparkline={
             <Sparkline
-              values={monthly.revenue}
+              values={history.revenue}
               label={`Revenue, ${historyLabel}`}
               format={fmtMoney}
+              startMonth={byYear ? 7 : 1}
             />
           }
         />
