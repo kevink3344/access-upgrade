@@ -19,10 +19,12 @@ on:
 env:
   NODE_VERSION: '22.x'
   AZURE_WEBAPP_NAME: projelmt
-  # The slot the Portal calls "staging" is the `staging` slot; the workflow
-  # used to target `dev`, so a manual run deployed to the wrong one and the
-  # staging URL kept serving an older build.
-  AZURE_WEBAPP_SLOT: staging
+  # The slot staff actually use is `dev`. Its hostname is
+  # projelmt-dev-g6hqgngaabfjhsah.eastus2-01.azurewebsites.net — note that the
+  # bare projelmt-dmayd5b2ctaugse0 host is the *production* app, not a slot,
+  # which is easy to mistake for one. Deploys to `staging` landed correctly
+  # there but left `dev` on a build from November 27.
+  AZURE_WEBAPP_SLOT: dev
 
 jobs:
   build:
