@@ -724,6 +724,14 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
                         <span style={{ fontWeight: 400, color: 'var(--text-faint)' }}> (optional)</span>
                       )}
                     </label>
+                    {/* Help sits under the label, as it does on the public
+                        form — the preview must not promise a different layout. */}
+                    {active.helpText && (
+                      <div
+                        className="field-hint field-hint-above rich-help"
+                        dangerouslySetInnerHTML={{ __html: sanitizeHelpHtml(active.helpText) }}
+                      />
+                    )}
                     <input
                       className="input"
                       disabled
@@ -731,12 +739,6 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
                       value=""
                       readOnly
                     />
-                    {active.helpText && (
-                      <div
-                        className="field-hint rich-help"
-                        dangerouslySetInnerHTML={{ __html: sanitizeHelpHtml(active.helpText) }}
-                      />
-                    )}
                   </div>
                 </div>
               </>

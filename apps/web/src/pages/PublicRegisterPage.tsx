@@ -80,6 +80,18 @@ function QuestionField({
         )}
       </label>
 
+      {/* Help belongs with the label: it explains what to type, so it has to
+          be read before the control rather than hunted for underneath it. */}
+      {q.helpText && (
+        <div
+          className="field-hint field-hint-above rich-help"
+          id={`q-${q.questionKey}-help`}
+          // Sanitised here as well as on save: the stored value is
+          // staff-supplied markup and must never be trusted as-is.
+          dangerouslySetInnerHTML={{ __html: sanitizeHelpHtml(q.helpText) }}
+        />
+      )}
+
       {q.fieldType === 'agency' ? (
         <AgencyPicker
           id={`q-${q.questionKey}`}
@@ -182,15 +194,6 @@ function QuestionField({
         />
       )}
 
-      {q.helpText && (
-        <div
-          className="field-hint rich-help"
-          id={`q-${q.questionKey}-help`}
-          // Sanitised here as well as on save: the stored value is
-          // staff-supplied markup and must never be trusted as-is.
-          dangerouslySetInnerHTML={{ __html: sanitizeHelpHtml(q.helpText) }}
-        />
-      )}
       {err && <span className="error" role="alert">{err}</span>}
     </div>
   );

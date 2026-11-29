@@ -61,6 +61,13 @@
   font-weight: 400;
 }
 
+/* Help text that sits between the label and the control: space below it,
+   none above, so it reads as part of the label. */
+.field-hint-above {
+  margin-top: 0;
+  margin-bottom: 6px;
+}
+
 /* ---------- rich help text ---------- */
 
 /* Help text is a small HTML subset (bold, italic, underline, lists, links).
