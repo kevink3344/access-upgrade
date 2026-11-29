@@ -4,6 +4,7 @@ import type { WorkshopRow } from '@pe/shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { AppShell } from '../components/AppShell';
+import { DeliveryBadge } from '../components/DeliveryBadge';
 import { IconWorkshops } from '../components/icons';
 import { WorkshopDrawer } from '../components/WorkshopDrawer';
 import { WorkshopCalendar, monthLabel, ymd } from '../components/WorkshopCalendar';
@@ -65,6 +66,7 @@ export function WorkshopsPage() {
   const [debounced, setDebounced] = useState('');
   const [status, setStatus] = useState<'all' | 'open' | 'closed' | 'cancelled'>('all');
   const [schoolYear, setSchoolYear] = useState('');
+  const [deliveryType, setDeliveryType] = useState<'all' | 'inPerson' | 'virtual' | 'offSite'>('all');
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<'upcoming' | 'startDate' | 'code' | 'name' | 'registered'>('upcoming');
   const [dir, setDir] = useState<'asc' | 'desc'>('asc');
@@ -137,7 +139,7 @@ export function WorkshopsPage() {
   }, [cursor]);
 
   const calendar = useQuery({
-    queryKey: ['workshops', 'calendar', range.from, range.to, debounced, status, schoolYear],
+    queryKey: ['workshops', 'calendar', range.from, range.to, debounced, status, schoolYear, deliveryType],
     queryFn: () =>
       api.workshops.calendar({
         from: range.from,
@@ -145,12 +147,13 @@ export function WorkshopsPage() {
         q: debounced || undefined,
         status,
         schoolYear: schoolYear ? Number(schoolYear) : undefined,
+        deliveryType,
       }),
     enabled: view === 'calendar',
   });
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['workshops', debounced, status, schoolYear, page, sort, dir],
+    queryKey: ['workshops', debounced, status, schoolYear, deliveryType, page, sort, dir],
     queryFn: () =>
       api.workshops.list({
         page,
@@ -158,6 +161,7 @@ export function WorkshopsPage() {
         q: debounced || undefined,
         status,
         schoolYear: schoolYear ? Number(schoolYear) : undefined,
+        deliveryType,
         sort,
         dir,
       }),
@@ -287,6 +291,23 @@ export function WorkshopsPage() {
             {years?.data.map((y) => (
               <option key={y.id} value={y.id}>{y.label}</option>
             ))}
+          </select>
+        </div>
+
+        <div className="field toolbar-select">
+          <label htmlFor="ws-type" className="visually-hidden">Workshop type</label>
+          <select
+            id="ws-type"
+            value={deliveryType}
+            onChange={(e) => {
+              setDeliveryType(e.target.value as typeof deliveryType);
+              setPage(1);
+            }}
+          >
+            <option value="all">All workshop types</option>
+            <option value="inPerson">In person</option>
+            <option value="virtual">Virtual</option>
+            <option value="offSite">Off-site</option>
           </select>
         </div>
 
@@ -494,6 +515,9 @@ export function WorkshopsPage() {
                         </button>
                       ) : (
                         <strong>{w.workshopName ?? 'Untitled workshop'}</strong>
+                      )}
+                      {w.deliveryType && (
+                        <DeliveryBadge type={w.deliveryType} />
                       )}
                     </td>
                     <td data-label="Date">{fmtDate(w.startDate)}</td>

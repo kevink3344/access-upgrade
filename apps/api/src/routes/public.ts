@@ -84,6 +84,7 @@ interface ResolvedLink {
   Room: number | null;
   Cost1: number | null;
   CreditPossible: string | null;
+  DeliveryType: string | null;
   SessionCeus: number | null;
   AgencyName: string | null;
   MaxEnrollment: number | null;
@@ -116,6 +117,7 @@ async function resolveSlug(slug: string): Promise<ResolvedLink | null> {  // LEF
             CONVERT(NVARCHAR(5), w.StartTime, 108) AS StartTime,
             CONVERT(NVARCHAR(5), w.EndTime, 108)   AS EndTime,
             w.Room, w.Cost1, w.CreditPossible, w.SessionCeus, w.MaxEnrollment,
+            w.DeliveryType,
             a.AgencyName,
             (SELECT COUNT(*) FROM core.Registration r
               WHERE r.WorkshopID = w.WorkshopID AND r.IsCancelled = 0) AS ActiveRegs,
@@ -370,6 +372,7 @@ publicRouter.get('/registration-links/:slug', async (req, res, next) => {
         cost: link.Cost1,
         credit: link.CreditPossible,
         ceus: link.SessionCeus === null ? null : Math.round(link.SessionCeus * 100) / 100,
+        deliveryType: link.DeliveryType,
       },
     });
   } catch (err) {

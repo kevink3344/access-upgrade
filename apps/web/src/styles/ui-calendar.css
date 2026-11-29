@@ -129,14 +129,57 @@
   color: var(--text-muted);
 }
 
-.cal-chip.is-open    { background: var(--badge-yellow-bg); border-color: var(--badge-yellow-border); color: var(--text-heading); }
-.cal-chip.is-warn    { background: var(--badge-amber-bg, #fdf5e6); border-color: var(--badge-amber-border, #f0dcae); color: var(--text-heading); }
-.cal-chip.is-full    { background: var(--badge-rose-bg, #fdeeee); border-color: var(--badge-rose-border, #f0c9c9); color: var(--text-heading); }
+/* Delivery type fills the chip; capacity becomes the left stripe, so a full
+   workshop still stands out inside a coloured chip. The fills are tints, not
+   saturated colours, so the 11px text keeps its contrast. */
+.cal-chip.delivery-inPerson { background: var(--delivery-in-person-bg); border-color: var(--delivery-in-person); }
+.cal-chip.delivery-virtual  { background: var(--delivery-virtual-bg);  border-color: var(--delivery-virtual); }
+.cal-chip.delivery-offSite  { background: var(--delivery-off-site-bg);  border-color: var(--delivery-off-site); }
+
+.cal-chip.is-warn { border-left: 3px solid var(--badge-amber-border, #f0dcae); }
+.cal-chip.is-full { border-left: 3px solid var(--badge-rose-border, #f0c9c9); }
+
+/* Cancelled wins over the delivery colour: a cancelled workshop is cancelled
+   wherever it would have been held. */
 .cal-chip.is-cancelled {
   background: var(--surface-subtle);
   border-color: var(--border-subtle);
   color: var(--text-faint);
   text-decoration: line-through;
+}
+
+/* ---------- delivery type badge ---------- */
+/* Used on the workshops list and the public registration page. Renders only
+   when staff have set a type, so the 2,600 migrated workshops stay clean. */
+.delivery-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.delivery-badge.delivery-inPerson {
+  background: var(--delivery-in-person-bg);
+  border-color: var(--delivery-in-person);
+  color: var(--delivery-in-person);
+}
+
+.delivery-badge.delivery-virtual {
+  background: var(--delivery-virtual-bg);
+  border-color: var(--delivery-virtual);
+  color: var(--delivery-virtual);
+}
+
+.delivery-badge.delivery-offSite {
+  background: var(--delivery-off-site-bg);
+  border-color: var(--delivery-off-site);
+  color: var(--delivery-off-site);
 }
 
 .cal-chip:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }

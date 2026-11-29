@@ -87,6 +87,33 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
+/* The workshop type badge sits top-right, opposite the lockup. On the public
+   page it is larger and squarer than the staff list's pill: it is the only
+   thing naming the delivery mode, and it has to read at a glance. */
+.public-delivery {
+  margin-left: auto;
+  align-self: flex-start;
+  padding: 4px 12px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+
+/* A banner image replaces the lockup, so the badge rides beside the figure
+   instead — same corner, same rule. */
+.public-header-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.public-header-row .public-header {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
 .public-mark {
   width: 52px;
   height: 46px;

@@ -102,6 +102,8 @@ const listQuery = z.object({
   q: z.string().trim().optional(),
   schoolYear: z.coerce.number().int().optional(),
   category: z.coerce.number().int().optional(),
+  /** Workshop type filter. `all` (the default) does not filter. */
+  deliveryType: z.enum(['inPerson', 'virtual', 'offSite', 'all']).default('all'),
   status: z.enum(['open', 'closed', 'cancelled', 'all']).default('all'),
   sort: z.enum(['upcoming', 'startDate', 'code', 'name', 'registered']).default('upcoming'),
   dir: z.enum(['asc', 'desc']).default('asc'),
@@ -136,6 +138,8 @@ const workshopWriteSchema = z.object({
   evalTypeId: z.number().int().nullable().optional(),
   componentId: z.number().int().nullable().optional(),
   categoryId: z.number().int().nullable().optional(),
+  /** How the workshop is delivered. Optional — most history has no value. */
+  deliveryType: z.enum(['inPerson', 'virtual', 'offSite']).nullable().optional(),
   agencyId: z.number().int().nullable().optional(),
   schoolYearId: z.number().int().nullable().optional(),
   workshopCode: z.string().max(10).nullable().optional(),
@@ -250,12 +254,14 @@ workshopsRouter.get('/calendar', requireAuth, async (req, res, next) => {
       WorkshopName: string | null;
       StartDate: Date;
       EndDate: Date | null;
+      DeliveryType: string | null;
       Registered: number;
       Capacity: number | null;
       IsClosed: boolean;
       IsCancelled: boolean;
     }>(
       `SELECT w.WorkshopID, w.WorkshopCode, n.WorkshopName, w.StartDate, w.EndDate,
+              w.DeliveryType,
               (SELECT COUNT(*) FROM core.Registration r
                 WHERE r.WorkshopID = w.WorkshopID AND r.IsCancelled = 0) AS Registered,
               w.MaxEnrollment AS Capacity,
@@ -282,6 +288,7 @@ workshopsRouter.get('/calendar', requireAuth, async (req, res, next) => {
         workshopName: r.WorkshopName,
         date: r.StartDate.toISOString().slice(0, 10),
         endDate: r.EndDate ? r.EndDate.toISOString().slice(0, 10) : null,
+        deliveryType: r.DeliveryType,
         registered: r.Registered,
         capacity: r.Capacity,
         isClosed: r.IsClosed,
@@ -336,7 +343,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
       return;
     }
 
-    const { page, pageSize, q, schoolYear, category, status, sort, dir } = parsed.data;
+    const { page, pageSize, q, schoolYear, category, deliveryType, status, sort, dir } = parsed.data;
 
     const where: string[] = [];
     const params: Record<string, SqlParam> = {};
@@ -352,6 +359,10 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
     if (category) {
       where.push('w.CategoryID = @cat');
       params.cat = { type: sql.Int, value: category };
+    }
+    if (deliveryType !== 'all') {
+      where.push('w.DeliveryType = @dt');
+      params.dt = { type: sql.NVarChar(10), value: deliveryType };
     }
     if (status === 'open') where.push('w.IsClosed = 0 AND w.IsCancelled = 0');
     if (status === 'closed') where.push('w.IsClosed = 1 AND w.IsCancelled = 0');
@@ -405,6 +416,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
       EndDate: Date | null;
       SchoolYear: string | null;
       CategoryCode: string | null;
+      DeliveryType: string | null;
       Registered: number;
       Capacity: number | null;
       IsClosed: boolean;
@@ -417,6 +429,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
               w.EndDate,
               sy.SchoolYear,
               c.CategoryCode,
+              w.DeliveryType,
               (SELECT COUNT(*) FROM core.Registration r
                 WHERE r.WorkshopID = w.WorkshopID AND r.IsCancelled = 0) AS Registered,
               w.MaxEnrollment AS Capacity,
@@ -441,6 +454,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
         endDate: r.EndDate ? r.EndDate.toISOString().slice(0, 10) : null,
         schoolYear: r.SchoolYear,
         categoryCode: r.CategoryCode,
+        deliveryType: r.DeliveryType,
         registered: r.Registered,
         capacity: r.Capacity,
         isClosed: r.IsClosed,
@@ -1689,6 +1703,7 @@ const COLUMN_MAP: Record<string, string> = {
   evalTypeId: 'EvalTypeID',
   componentId: 'ComponentID',
   categoryId: 'CategoryID',
+  deliveryType: 'DeliveryType',
   agencyId: 'AgencyID',
   schoolYearId: 'SchoolYearID',
   workshopCode: 'WorkshopCode',
@@ -1731,6 +1746,7 @@ function paramType(column: string) {
   if (column === 'Notes' || column === 'SpecialNotes') return sql.NVarChar(sql.MAX);
   if (column === 'CreditPossible') return sql.NVarChar(50);
   if (column === 'WorkshopCode') return sql.NVarChar(10);
+  if (column === 'DeliveryType') return sql.NVarChar(10);
   if (column.startsWith('Is')) return sql.Bit;
   return sql.NVarChar(255);
 }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
-import type { FormPage, FormPreviewState, FormQuestion, PublicLinkState } from '@pe/shared';
+import type { FormPage, FormPreviewState, FormQuestion, PublicLinkState, WorkshopDeliveryType } from '@pe/shared';
 import { sanitizeHelpHtml } from '@pe/shared';
 import { api, HttpError } from '../api';
 import { AgencyPicker } from '../components/AgencyPicker';
+import { DeliveryBadge } from '../components/DeliveryBadge';
 import { AuthedImage } from '../components/AuthedImage';
 
 const schema = z.object({
@@ -272,25 +273,31 @@ function PublicBrand({
   imageUrl = null,
   altText = null,
   authed = false,
+  deliveryType = null,
 }: {
   subtitle?: string;
   imageUrl?: string | null;
   altText?: string | null;
   /** The image lives behind an authenticated route (the staff preview). */
   authed?: boolean;
+  /** Workshop type badge, shown opposite the lockup. Null renders nothing. */
+  deliveryType?: WorkshopDeliveryType | null;
 }) {
   if (imageUrl) {
     return (
-      <figure className="public-header">
-        {/* height:auto with a max-height cap, not a fixed box: the aspect
-            ratio is the staff member's, and a fixed box would crop a
-            differently-shaped upload — possibly cutting off the logo. */}
-        {authed ? (
-          <AuthedImage src={imageUrl} alt={altText ?? ''} />
-        ) : (
-          <img src={imageUrl} alt={altText ?? ''} />
-        )}
-      </figure>
+      <div className="public-header-row">
+        <figure className="public-header">
+          {/* height:auto with a max-height cap, not a fixed box: the aspect
+              ratio is the staff member's, and a fixed box would crop a
+              differently-shaped upload — possibly cutting off the logo. */}
+          {authed ? (
+            <AuthedImage src={imageUrl} alt={altText ?? ''} />
+          ) : (
+            <img src={imageUrl} alt={altText ?? ''} />
+          )}
+        </figure>
+        <DeliveryBadge type={deliveryType} className="public-delivery" />
+      </div>
     );
   }
 
@@ -308,6 +315,9 @@ function PublicBrand({
         <b>Project Enlightenment</b>
         <small>{subtitle}</small>
       </span>
+      {/* Top-right, opposite the lockup. Omitted when staff have not set a
+          type — an empty badge would be noise on the migrated workshops. */}
+      <DeliveryBadge type={deliveryType} className="public-delivery" />
     </div>
   );
 }
@@ -953,6 +963,7 @@ export function PublicRegisterPage({
           imageUrl={link.headerImageUrl}
           altText={link.headerAltText}
           authed={readOnly}
+          deliveryType={w.deliveryType}
         />
         {/* The banner already carries the title, so the heading and code
             below it would repeat it. The workshop details stay either way. */}

@@ -29,6 +29,8 @@ const schema = z
     workshopNameId: z.string().optional(),
     schoolYearId: z.string().optional(),
     categoryId: z.string().optional(),
+    /** Empty string means "no type"; the API takes null. */
+    deliveryType: z.enum(['', 'inPerson', 'virtual', 'offSite']).optional(),
     agencyId: z.string().optional(),
     workshopCode: z.string().max(10, 'Max 10 characters').optional(),
     startDate: dateOrEmpty,
@@ -161,6 +163,7 @@ export function WorkshopDrawer({
       workshopNameId: existing.WorkshopNameID?.toString() ?? '',
       schoolYearId: existing.SchoolYearID?.toString() ?? '',
       categoryId: existing.CategoryID?.toString() ?? '',
+      deliveryType: existing.DeliveryType ?? '',
       agencyId: existing.AgencyID?.toString() ?? '',
       workshopCode: existing.WorkshopCode ?? '',
       startDate: dateValue(existing.StartDate),
@@ -222,6 +225,9 @@ export function WorkshopDrawer({
         workshopNameId: num(form.workshopNameId),
         schoolYearId: num(form.schoolYearId),
         categoryId: num(form.categoryId),
+        deliveryType: form.deliveryType
+          ? (form.deliveryType as import('@pe/shared').WorkshopDeliveryType)
+          : null,
         agencyId: num(form.agencyId),
         workshopCode: str(form.workshopCode),
         startDate: str(form.startDate),
@@ -473,30 +479,46 @@ export function WorkshopDrawer({
                 </div>
               </div>
 
-              <div className="field">
-                <label htmlFor="w-category">Category</label>
-                <select
-                  id="w-category"
-                  value={form.categoryId ?? ''}
-                  onChange={(e) => set('categoryId', e.target.value)}
-                >
-                  <option value="">— none —</option>
-                  {/* Inactive categories stay in the list for the workshop
-                      that already uses one, so opening and saving an old
-                      workshop does not silently clear its category. */}
-                  {(categories?.data ?? [])
-                    .filter(
-                      (c) =>
-                        c.IsInUse !== false ||
-                        (form.categoryId !== undefined && String(c.id) === form.categoryId),
-                    )
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                        {c.IsInUse === false ? ' (inactive)' : ''}
-                      </option>
-                    ))}
-                </select>
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="w-category">Category</label>
+                  <select
+                    id="w-category"
+                    value={form.categoryId ?? ''}
+                    onChange={(e) => set('categoryId', e.target.value)}
+                  >
+                    <option value="">— none —</option>
+                    {/* Inactive categories stay in the list for the workshop
+                        that already uses one, so opening and saving an old
+                        workshop does not silently clear its category. */}
+                    {(categories?.data ?? [])
+                      .filter(
+                        (c) =>
+                          c.IsInUse !== false ||
+                          (form.categoryId !== undefined && String(c.id) === form.categoryId),
+                      )
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                          {c.IsInUse === false ? ' (inactive)' : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="w-delivery-type">Workshop type</label>
+                  <select
+                    id="w-delivery-type"
+                    value={form.deliveryType ?? ''}
+                    onChange={(e) => set('deliveryType', e.target.value)}
+                  >
+                    <option value="">— none —</option>
+                    <option value="inPerson">In person</option>
+                    <option value="virtual">Virtual</option>
+                    <option value="offSite">Off-site</option>
+                  </select>
+                </div>
               </div>
             </fieldset>
 

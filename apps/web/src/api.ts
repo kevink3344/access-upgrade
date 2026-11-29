@@ -212,6 +212,7 @@ export const api = {
       q?: string;
       schoolYear?: number;
       category?: number;
+      deliveryType?: import('@pe/shared').WorkshopDeliveryType | 'all';
       status?: 'open' | 'closed' | 'cancelled' | 'all';
       sort?: 'upcoming' | 'startDate' | 'code' | 'name' | 'registered';
       dir?: 'asc' | 'desc';
@@ -229,11 +230,15 @@ export const api = {
       to: string;
       q?: string;
       schoolYear?: number;
+      deliveryType?: import('@pe/shared').WorkshopDeliveryType | 'all';
       status?: 'open' | 'closed' | 'cancelled' | 'all';
     }) => {
       const qs = new URLSearchParams({ from: params.from, to: params.to });
       if (params.q) qs.set('q', params.q);
       if (params.schoolYear) qs.set('schoolYear', String(params.schoolYear));
+      if (params.deliveryType && params.deliveryType !== 'all') {
+        qs.set('deliveryType', params.deliveryType);
+      }
       if (params.status && params.status !== 'all') qs.set('status', params.status);
       return request<import('@pe/shared').WorkshopCalendarResponse>(
         `/api/workshops/calendar?${qs}`,

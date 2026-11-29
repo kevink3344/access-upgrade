@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { WorkshopCalendarEntry } from '@pe/shared';
+import { deliveryLabel } from './DeliveryBadge';
 
 /** Local YYYY-MM-DD. Never use toISOString() here — it shifts by timezone. */
 export function ymd(d: Date): string {
@@ -122,11 +123,16 @@ export function WorkshopCalendar({
                   <button
                     key={e.workshopId}
                     type="button"
-                    className={`cal-chip ${capacityTone(e)}`}
+                    // Capacity is the left stripe, delivery type the fill —
+                    // a full workshop still has to stand out inside a
+                    // coloured chip.
+                    className={`cal-chip ${capacityTone(e)}${
+                      e.deliveryType ? ` delivery-${e.deliveryType}` : ''
+                    }`}
                     onClick={() => onOpen(e.workshopId)}
                     title={`${e.workshopName ?? e.workshopCode ?? 'Workshop'}${
-                      e.capacity ? ` — ${e.registered}/${e.capacity}` : ''
-                    }`}
+                      e.deliveryType ? ` · ${deliveryLabel(e.deliveryType)}` : ''
+                    }${e.capacity ? ` — ${e.registered}/${e.capacity}` : ''}`}
                   >
                     <span className="cal-chip-name">{e.workshopName ?? 'Untitled'}</span>
                     <span className="cal-chip-code">{e.workshopCode ?? '—'}</span>

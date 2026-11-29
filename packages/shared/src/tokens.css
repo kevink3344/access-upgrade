@@ -117,6 +117,17 @@
   --shadow-sm: 0 1px 3px rgba(22, 87, 136, .08);
   --transition: .4s all;
 
+  /* ---- workshop delivery type ----
+     Staff asked for In person = red, Virtual = green, Off-site = purple.
+     The -bg values are tints so dark text stays readable on top; the solid
+     values are used for borders and the badge. */
+  --delivery-in-person: #c0392b;
+  --delivery-in-person-bg: #fbeae8;
+  --delivery-virtual: #1e8449;
+  --delivery-virtual-bg: #e8f6ed;
+  --delivery-off-site: #6c3fa0;
+  --delivery-off-site-bg: #f1ebf9;
+
   /* ---- layout ---- */
   --sidebar-width: 250px;
   --sidebar-width-collapsed: 64px;

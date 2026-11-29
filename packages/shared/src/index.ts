@@ -114,6 +114,16 @@ export interface ApiError {
 /*  Workshops                                                          */
 /* ------------------------------------------------------------------ */
 
+/**
+ * How a workshop is delivered. Optional everywhere: the migrated workshops
+ * have no value, and staff are not forced to pick one.
+ *
+ * Stored under these names in `core.Workshop.DeliveryType` (migration 037).
+ * Deliberately not reusing the legacy `TorP`/`VorIP` columns, whose meaning
+ * was never established — see docs/plans/workshop-type.md.
+ */
+export type WorkshopDeliveryType = 'inPerson' | 'virtual' | 'offSite';
+
 export interface WorkshopRow {
   workshopId: number;
   workshopCode: string | null;
@@ -122,6 +132,7 @@ export interface WorkshopRow {
   endDate: string | null;
   schoolYear: string | null;
   categoryCode: string | null;
+  deliveryType: WorkshopDeliveryType | null;
   registered: number;
   capacity: number | null;
   isClosed: boolean;
@@ -143,6 +154,7 @@ export interface WorkshopCalendarEntry {
   /** YYYY-MM-DD â€” the workshop's StartDate. */
   date: string;
   endDate: string | null;
+  deliveryType: WorkshopDeliveryType | null;
   registered: number;
   capacity: number | null;
   isClosed: boolean;
@@ -273,6 +285,8 @@ export interface WorkshopDetail {
   EvalTypeID: number | null;
   ComponentID: number | null;
   CategoryID: number | null;
+  /** How the workshop is delivered; null when staff have not set one. */
+  DeliveryType: WorkshopDeliveryType | null;
   AgencyID: number | null;
   SchoolYearID: number | null;
   WorkshopCode: string | null;
@@ -319,6 +333,7 @@ export interface WorkshopWrite {
   evalTypeId?: number | null;
   componentId?: number | null;
   categoryId?: number | null;
+  deliveryType?: WorkshopDeliveryType | null;
   agencyId?: number | null;
   schoolYearId?: number | null;
   workshopCode?: string | null;
@@ -1113,8 +1128,7 @@ export interface PublicSessionOption {
   endTime: string | null;
 }
 
-export interface PublicLinkState {  state: PublicLinkStatus;
-  /**
+export interface PublicLinkState {  state: PublicLinkStatus;  /**
    * Where a submission goes. `trainingRequest` means the link is a standalone
    * form with no workshop, so the page renders the form alone.
    */
@@ -1151,6 +1165,8 @@ export interface PublicLinkState {  state: PublicLinkStatus;
     cost: number | null;
     credit: string | null;
     ceus: number | null;
+    /** How the workshop is delivered. Null when staff have not set one. */
+    deliveryType: WorkshopDeliveryType | null;
   };
 }
 

@@ -543,6 +543,12 @@ CREATE TABLE core.Workshop (
     SchoolYearID      INT            NULL REFERENCES ref.SchoolYear(SchoolYearID), -- legacy SYID
     TorP              INT            NULL,
     VorIP             INT            NULL,   -- legacy VorIP
+    -- How the workshop is delivered (migration 037). Optional; the migrated
+    -- workshops have no value. Deliberately not reusing TorP/VorIP, whose
+    -- meaning was never established -- see docs/plans/workshop-type.md.
+    DeliveryType      NVARCHAR(10)   NULL
+        CONSTRAINT CK_Workshop_DeliveryType
+        CHECK (DeliveryType IS NULL OR DeliveryType IN ('inPerson', 'virtual', 'offSite')),
     WorkshopCode      NVARCHAR(10)   NULL,
     ESessionNum       INT            NULL,   -- legacy E_SessionNum
     WLSession         INT            NULL,

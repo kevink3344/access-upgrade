@@ -741,6 +741,8 @@ type PreviewWorkshop = {
   cost: number | null;
   credit: string | null;
   ceus: number | null;
+  /** How the workshop is delivered; null when staff have not set one. */
+  deliveryType: string | null;
 };
 
 /** Used only when the calendar has nothing to stand in with. */
@@ -756,6 +758,7 @@ const EMPTY_PREVIEW_WORKSHOP: PreviewWorkshop = {
   cost: null,
   credit: null,
   ceus: null,
+  deliveryType: null,
 };
 
 /** The columns every preview workshop query returns, in the public shape. */
@@ -771,13 +774,14 @@ type PreviewWorkshopRow = {
   CreditPossible: string | null;
   SessionCeus: number | null;
   AgencyName: string | null;
+  DeliveryType: string | null;
 };
 
 const PREVIEW_WORKSHOP_COLUMNS = `
   w.WorkshopCode, n.WorkshopName, w.StartDate, w.EndDate,
   CONVERT(NVARCHAR(5), w.StartTime, 108) AS StartTime,
   CONVERT(NVARCHAR(5), w.EndTime, 108)   AS EndTime,
-  w.Room, w.Cost1, w.CreditPossible, w.SessionCeus, a.AgencyName`;
+  w.Room, w.Cost1, w.CreditPossible, w.SessionCeus, w.DeliveryType, a.AgencyName`;
 
 const PREVIEW_WORKSHOP_JOINS = `
   FROM core.Workshop w
@@ -797,6 +801,7 @@ function toPreviewWorkshop(row: PreviewWorkshopRow): PreviewWorkshop {
     cost: row.Cost1,
     credit: row.CreditPossible,
     ceus: row.SessionCeus === null ? null : Math.round(row.SessionCeus * 100) / 100,
+    deliveryType: row.DeliveryType,
   };
 }
 
