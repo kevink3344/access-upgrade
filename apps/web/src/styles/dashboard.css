@@ -78,10 +78,13 @@
 }
 
 /* Cards with a monthly history put the figures on the left and the trend on
-   the right, so the number stays the loudest thing in the card. */
+   the right, so the number stays the loudest thing in the card.
+   Both columns start at the top: a card whose sub-line wraps to two lines
+   (Revenue's "Collected, excluding cancellations") is taller, and bottom
+   alignment would then push its label up out of line with the others. */
 .stat-card:has(.stat-card-spark) {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
 }
@@ -93,7 +96,9 @@
   min-width: 64px;
   max-width: 190px;
   display: flex;
-  align-items: flex-end;
+  /* The trend sits level with the big number, not with the top of the card. */
+  align-items: flex-start;
+  padding-top: 26px;
   color: var(--primary-color);
   opacity: .9;
 }
