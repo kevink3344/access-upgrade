@@ -4,6 +4,7 @@ import type { DashboardSummary, UpcomingWorkshop } from '@pe/shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { AppShell } from '../components/AppShell';
+import { SegmentedSlider } from '../components/SegmentedSlider';
 import { Sparkline } from '../components/Sparkline';
 
 /**
@@ -155,19 +156,18 @@ function DashboardBody({ data, firstName }: { data: DashboardSummary; firstName?
             {counts.workshops.toLocaleString()} workshops · {counts.registrations.toLocaleString()} registrations
           </p>
         </div>
-        <div className="segmented" role="group" aria-label="Stat card period">
-          {RANGES.map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              className={range === r.key ? 'is-active' : ''}
-              aria-pressed={range === r.key}
-              onClick={() => changeRange(r.key)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+        {/* The sliding thumb is drawn behind the buttons and positioned from
+            the real button widths, so switching period reads as one control
+            travelling rather than two labels swapping colour. The options are
+            not the same width, hence a measured fill/offset rather than a
+            fixed 50%. */}
+        <SegmentedSlider
+          className="segmented-slider"
+          label="Stat card period"
+          options={RANGES}
+          value={range}
+          onChange={changeRange}
+        />
       </div>
 
       <div className="stat-grid">

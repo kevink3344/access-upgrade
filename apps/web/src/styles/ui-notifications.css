@@ -348,6 +348,59 @@ a.notif-page-title:hover { color: var(--primary-dark); text-decoration: underlin
   outline-offset: 1px;
 }
 
+/* ---------- sliding segmented control ---------- */
+/* A thumb rides behind the buttons and moves to the pressed option, so the
+   change reads as one control travelling rather than two labels swapping
+   colour. --range-fill / --range-offset are measured by the component.
+   The thumb's transition is switched off under prefers-reduced-motion (see
+   the media query below), so the option still changes for anyone who has
+   asked their system for less motion. */
+.segmented-slider {
+  position: relative;
+  isolation: isolate;
+}
+
+.segmented-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  /* The two options are not the same width ("Month" is wider than "Year"),
+     so the thumb is sized and moved from the active button's share of the
+     track: --range-fill and --range-offset are 0-1 fractions measured by the
+     component. The track width is passed in as --range-track so the
+     percentages resolve against the track, not against the thumb itself. */
+  width: calc((var(--range-track, 100px) - 4px) * var(--range-fill, .5));
+  border-radius: calc(var(--radius) - 1px);
+  background: var(--surface-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .08);
+  transform: translateX(calc((var(--range-track, 100px) - 4px) * var(--range-offset, 0)));
+  /* Matches the HR Reporting on/off switch: 180ms on the same `ease` curve,
+     so the two apps feel alike when staff move between them. */
+  transition: transform .18s ease, width .18s ease;
+  pointer-events: none;
+}
+
+.segmented-slider button {
+  position: relative;
+  z-index: 1;
+  /* The thumb is the highlight now; the button must not paint its own. */
+  background: none;
+  box-shadow: none;
+}
+
+.segmented-slider button.is-active {
+  background: none;
+  box-shadow: none;
+}
+
+/* Respect a user who has asked for less motion: the thumb still moves to the
+   right place, it just arrives immediately. */
+@media (prefers-reduced-motion: reduce) {
+  .segmented-thumb { transition: none; }
+}
+
 /* Square icon-only button. Used for the read/unread toggle so the row keeps
    the same shape whether the notification is read or not. */
 .btn.btn-icon {
