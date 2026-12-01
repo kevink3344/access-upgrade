@@ -82,6 +82,37 @@
 
 .typeahead-clear:hover { color: var(--cc-fifth-color); background: var(--surface-danger-hover); }
 
+/* ---------- drawer identity fields ---------- */
+/* Participant + Workshop are the two values staff scan for when opening a
+   registration, so they get a bordered card each (see
+   images/workshop-border-highlight-example.png). */
+.field-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field-identity > .field {
+  margin-bottom: 0;
+}
+
+/* The border wraps only the value, not the label above it. */
+.field-identity .typeahead-selected,
+.field-identity .field input {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--surface-card);
+}
+
+.field-identity .typeahead-selected {
+  background: hsl(var(--primary-color-hsl) / .1);
+  border-color: var(--primary-color);
+}
+
+.field-identity > .field:has(.typeahead-selected) .typeahead-selected {
+  box-shadow: inset 3px 0 0 var(--primary-color);
+}
+
 .typeahead-list {
   position: absolute;
   z-index: 20;

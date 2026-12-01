@@ -219,6 +219,7 @@ registrationsRouter.get('/lookup-participants', requireAuth, async (req, res, ne
                      CASE WHEN p.Email IS NOT NULL AND p.Email <> '' THEN CONCAT(' · ', p.Email) ELSE '' END) AS label
          FROM core.Participant p
         WHERE p.FirstName LIKE @q OR p.LastName LIKE @q OR p.Email LIKE @q
+           OR CONCAT(p.FirstName, ' ', p.LastName) LIKE @q
         ORDER BY p.LastName, p.FirstName`,
       { q: { type: sql.NVarChar(260), value: `%${q}%` } },
     );

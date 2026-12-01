@@ -316,33 +316,35 @@ export function RegistrationDrawer({
             <fieldset className="fieldset">
               <legend>Who and what</legend>
 
-              <Typeahead
-                id="r-participant"
-                label="Participant"
-                placeholder="Search by name or email…"
-                value={form.participantId ?? ''}
-                selectedLabel={participantLabel}
-                onSelect={(id, label) => {
-                  set('participantId', id ? String(id) : '');
-                  setParticipantLabel(label || null);
-                }}
-                search={api.registrations.lookupParticipants}
-                required
-                error={errors.participantId}
-              />
+              <div className="field-identity">
+                <Typeahead
+                  id="r-participant"
+                  label="Participant"
+                  placeholder="Search by name or email…"
+                  value={form.participantId ?? ''}
+                  selectedLabel={participantLabel}
+                  onSelect={(id, label) => {
+                    set('participantId', id ? String(id) : '');
+                    setParticipantLabel(label || null);
+                  }}
+                  search={api.registrations.lookupParticipants}
+                  required
+                  error={errors.participantId}
+                />
 
-              <Typeahead
-                id="r-workshop"
-                label="Workshop"
-                placeholder="Search by title or code…"
-                value={form.workshopId ?? ''}
-                selectedLabel={workshopLabel}
-                onSelect={(id, label) => {
-                  set('workshopId', id ? String(id) : '');
-                  setWorkshopLabel(label || null);
-                }}
-                search={api.registrations.lookupWorkshops}
-              />
+                <Typeahead
+                  id="r-workshop"
+                  label="Workshop"
+                  placeholder="Search by title or code…"
+                  value={form.workshopId ?? ''}
+                  selectedLabel={workshopLabel}
+                  onSelect={(id, label) => {
+                    set('workshopId', id ? String(id) : '');
+                    setWorkshopLabel(label || null);
+                  }}
+                  search={api.registrations.lookupWorkshops}
+                />
+              </div>
             </fieldset>
 
             <fieldset className="fieldset">
