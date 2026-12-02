@@ -260,7 +260,7 @@ export async function statusReport(): Promise<StatusReport> {
     overall: worst(checks.map((c) => c.status)),
     checkedAt: new Date().toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
-    version: process.env.npm_package_version ?? '0.1.0',
+    version: process.env.npm_package_version ?? '0.2.0',
     checks,
   };
 }
