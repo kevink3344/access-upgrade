@@ -24,9 +24,9 @@ import { query, sql, type SqlParam } from '../db.js';
  * core.TrainingRequest instead, so the submission shows up on the Training
  * requests screen rather than the registrations list.
  */
-export type FormTemplateKind = 'registration' | 'trainingRequest';
+export type FormTemplateKind = 'registration' | 'trainingRequest' | 'evaluation';
 
-export const FORM_KINDS: FormTemplateKind[] = ['registration', 'trainingRequest'];
+export const FORM_KINDS: FormTemplateKind[] = ['registration', 'trainingRequest', 'evaluation'];
 
 export type FieldType =
   | 'text'
@@ -41,7 +41,11 @@ export type FieldType =
    * The workshop's sessions, resolved per link. Stores the chosen session's
    * label so the answer survives the session being edited or deleted.
    */
-  | 'session';
+  | 'session'
+  /** A 1–5 evaluation rating. Only evaluation forms use these. */
+  | 'rating'
+  /** A 1–5 rating with a per-question legend. Only evaluation forms use these. */
+  | 'scale';
 
 export interface FormQuestion {
   formQuestionId: number;
@@ -61,6 +65,11 @@ export interface FormQuestion {
   branchOptionValue: string | null;
   /** The page this question is asked on. Null = the page-less form. */
   pageId: number | null;
+  /**
+   * The legacy evaluation question this one mirrors, so a new answer pools
+   * with the historical ones. Null for every non-evaluation form.
+   */
+  evalQuestId: number | null;
 }
 
 /** One page of a paginated form. A version with no pages is a single form. */
@@ -498,12 +507,13 @@ export async function getVersion(versionId: number): Promise<FormVersion | null>
     BranchOptionValue: string | null;
     BranchOnKey: string | null;
     FormPageID: number | null;
+    EvalQuestID: number | null;
   }>(
     `SELECT q.FormQuestionID, q.SortOrder, q.QuestionKey, q.Label, q.HelpText, q.Placeholder,
             q.FieldType, q.IsRequired, q.OptionsJson, q.MaxLength, q.MapsToColumn, q.IsBuiltIn,
             q.BranchOnQuestionID, q.BranchOptionValue,
             b.QuestionKey AS BranchOnKey,
-            q.FormPageID
+            q.FormPageID, q.EvalQuestID
        FROM core.FormQuestion q
        LEFT JOIN core.FormQuestion b ON b.FormQuestionID = q.BranchOnQuestionID
       WHERE q.FormTemplateVersionID = @id AND q.IsActive = 1
@@ -546,6 +556,7 @@ export async function getVersion(versionId: number): Promise<FormVersion | null>
       branchOnQuestionKey: x.BranchOnKey,
       branchOptionValue: x.BranchOptionValue,
       pageId: x.FormPageID,
+      evalQuestId: x.EvalQuestID,
     })),
     pages: pages.recordset.map((p) => ({
       formPageId: p.FormPageID,

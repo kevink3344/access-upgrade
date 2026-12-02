@@ -268,32 +268,56 @@ function attendanceSheet(workshop: PacketWorkshop, rows: PacketRosterRow[]): str
     </section>`;
 }
 
+/**
+ * The generic questions printed when a workshop has no evaluation catalog.
+ *
+ * A workshop with no `EvalTypeID`, or an evaluation type whose catalog is
+ * empty, still gets a usable sheet rather than a blank one — 86 Community and
+ * 13 Parent Module workshops are in exactly that position.
+ */
+const GENERIC_EVAL_QUESTIONS: Record<'teacher' | 'parent', string[]> = {
+  teacher: [
+    'How well did this workshop meet the stated objectives?',
+    'How useful were the materials and handouts?',
+    'How knowledgeable and prepared was the presenter?',
+    'How likely are you to use what you learned in your classroom?',
+  ],
+  parent: [
+    'How well did this workshop meet the stated objectives?',
+    'How useful were the ideas you took away?',
+    'How approachable and well prepared was the presenter?',
+    'How likely are you to try what you learned at home?',
+  ],
+};
+
+/**
+ * A blank evaluation sheet.
+ *
+ * The questions come from `core.EvalQuestion` for the workshop's own
+ * evaluation type, so the sheet a participant fills in matches the questions
+ * their answers are recorded against. Before this, the sheet printed four
+ * generic questions while the database held ten different ones for a Teacher
+ * workshop — the two disagreed, and the results could never be matched back
+ * to what was actually asked.
+ *
+ * `questions` is supplied by the caller, which has the database handle; this
+ * module stays pure so the same template backs the preview and the PDF.
+ */
 function evaluationSheet(
   workshop: PacketWorkshop,
   audience: 'teacher' | 'parent',
   hasRoster: boolean,
+  questions?: string[],
 ): string {
-  const questions =
-    audience === 'teacher'
-      ? [
-          'How well did this workshop meet the stated objectives?',
-          'How useful were the materials and handouts?',
-          'How knowledgeable and prepared was the presenter?',
-          'How likely are you to use what you learned in your classroom?',
-        ]
-      : [
-          'How well did this workshop meet the stated objectives?',
-          'How useful were the ideas you took away?',
-          'How approachable and well prepared was the presenter?',
-          'How likely are you to try what you learned at home?',
-        ];
+  const list =
+    questions && questions.length > 0 ? questions : GENERIC_EVAL_QUESTIONS[audience];
 
   const scale = `
     <div class="pk-scale">
       <span>1 — Not at all</span><span>2</span><span>3</span><span>4</span><span>5 — Very much</span>
     </div>`;
 
-  const body = questions
+  const body = list
     .map(
       (q, i) => `
       <div class="pk-question">
@@ -314,7 +338,7 @@ function evaluationSheet(
       </p>
       ${body}
       <div class="pk-question">
-        <div class="pk-question-text">5. What is one thing we could improve?</div>
+        <div class="pk-question-text">${list.length + 1}. What is one thing we could improve?</div>
         <div class="pk-lines">${'<div class="pk-line"></div>'.repeat(3)}</div>
       </div>
       ${footerHtml(workshop, `Evaluation — ${audience}`, 1, 1)}
@@ -431,6 +455,14 @@ export interface PacketRenderInput {
   sections: PacketSectionKind[];
   /** Workshop notes, for the instructor-notes sheet. */
   notes: string | null;
+  /**
+   * The workshop's evaluation questions, in catalog order.
+   *
+   * Supplied by the caller because this module has no database handle. When
+   * absent or empty the sheet falls back to the generic questions, so a
+   * workshop with no evaluation type still prints a usable sheet.
+   */
+  evalQuestions?: string[];
 }
 
 /**
@@ -585,7 +617,7 @@ function stylesheet(setup: PacketPrintSetup): string {
  * the same markup either way.
  */
 export function renderPacketHtml(input: PacketRenderInput, preview: boolean): string {
-  const { detail, sections, notes } = input;
+  const { detail, sections, notes, evalQuestions } = input;
   const { workshop, roster, printSetup } = detail;
   const hasRoster = roster.length > 0;
 
@@ -608,10 +640,10 @@ export function renderPacketHtml(input: PacketRenderInput, preview: boolean): st
         pages.push(attendanceSheet(workshop, roster));
         break;
       case 'eval-teacher':
-        pages.push(evaluationSheet(workshop, 'teacher', hasRoster));
+        pages.push(evaluationSheet(workshop, 'teacher', hasRoster, evalQuestions));
         break;
       case 'eval-parent':
-        pages.push(evaluationSheet(workshop, 'parent', hasRoster));
+        pages.push(evaluationSheet(workshop, 'parent', hasRoster, evalQuestions));
         break;
       case 'contact-list': {
         const chunks = rosterChunks.length ? rosterChunks : [[]];

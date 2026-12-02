@@ -27,6 +27,7 @@ import { registrationLinkRouter } from './routes/registration-link.js';
 import { publicRouter } from './routes/public.js';
 import { certificatesRouter } from './routes/certificates.js';
 import { reportsRouter } from './routes/reports.js';
+import { evaluationsRouter } from './routes/evaluations.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { formsRouter } from './routes/forms.js';
@@ -59,7 +60,7 @@ const openapiSpec = swaggerJsdoc({
     openapi: '3.0.3',
     info: {
       title: 'Project Enlightenment Training API',
-      version: '0.1.0',
+      version: '0.3.0',
       description:
         'REST API for the Project Enlightenment training database. ' +
         'JWT bearer authentication; see /api/auth/login.',
@@ -229,6 +230,7 @@ app.use('/api/registrations', registrationsRouter);
 app.use('/api/lookups', lookupsRouter);
 app.use('/api/certificates', certificatesRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/evaluations', evaluationsRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/webhooks', webhooksRouter);
 app.use('/api/forms', formsRouter);

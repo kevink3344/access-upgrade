@@ -5,6 +5,7 @@ import { query, sql, type SqlParam } from '../db.js';
 import { env } from '../env.js';
 import { checkWorkshopCapacity } from '../services/notifications.js';
 import { getVersionForLink, saveAnswers, getKindForLink, createTrainingRequestFromAnswers, saveTrainingRequestAnswers } from '../services/forms.js';
+import { findEvaluationLinkBySlug } from './evaluations.js';
 import { loadPublicHeaderImage } from '../services/form-header.js';
 
 /**
@@ -828,6 +829,233 @@ publicRouter.get('/forms/:id/header', async (req, res, next) => {
     res.setHeader('Content-Type', image.contentType);
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(image.content);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Evaluation surveys                                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * @openapi
+ * /api/public/evaluate/{slug}:
+ *   get:
+ *     tags: [Public]
+ *     summary: An evaluation form
+ *     description: >
+ *       The pinned form for an evaluation link, plus the workshop it is about
+ *       and whether that workshop has concluded. An evaluation of a workshop
+ *       that has not happened asks people to rate something they have not
+ *       seen, so the state stays `not-yet-open` until it has.
+ *     security: []
+ *     responses:
+ *       200: { description: Form and workshop }
+ *       404: { description: Not an evaluation link }
+ */
+publicRouter.get('/evaluate/:slug', async (req, res, next) => {
+  try {
+    const slug = String(req.params.slug);
+    if (!rateLimit(`eval:${clientIp(req)}`, 60, 60 * 60_000)) {
+      res.status(429).json({ error: 'rate_limited', message: 'Too many requests. Try again later.' });
+      return;
+    }
+
+    const link = await findEvaluationLinkBySlug(slug);
+    if (!link) {
+      res.status(404).json({ error: 'not_found', message: 'This link is not valid.' });
+      return;
+    }
+
+    const workshop = await query<{
+      WorkshopCode: string | null;
+      WorkshopName: string | null;
+      StartDate: Date | null;
+      EndDate: Date | null;
+      Concluded: number;
+      HasDate: number;
+    }>(
+      `SELECT w.WorkshopCode, n.WorkshopName, w.StartDate, w.EndDate,
+              CASE WHEN COALESCE(w.EndDate, w.StartDate) IS NOT NULL
+                    AND COALESCE(w.EndDate, w.StartDate) < SYSUTCDATETIME()
+                   THEN 1 ELSE 0 END AS Concluded,
+              CASE WHEN COALESCE(w.EndDate, w.StartDate) IS NOT NULL THEN 1 ELSE 0 END AS HasDate
+         FROM core.Workshop w
+         LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
+        WHERE w.WorkshopID = @id`,
+      { id: { type: sql.Int, value: link.WorkshopID } },
+    );
+    const w = workshop.recordset[0];
+
+    const state: 'open' | 'revoked' | 'not-yet-open' =
+      link.RevokedAt !== null || !link.IsActive
+        ? 'revoked'
+        : !w || w.HasDate !== 1 || w.Concluded !== 1
+          ? 'not-yet-open'
+          : 'open';
+
+    const form = await getVersionForLink(link.RegistrationLinkID);
+
+    res.json({
+      state,
+      form,
+      headerImageUrl:
+        link.FormTemplateID === null ? null : `/api/public/forms/${link.FormTemplateID}/header`,
+      headerAltText: await getHeaderAltText(link.FormTemplateID),
+      workshop: {
+        title: w?.WorkshopName ?? null,
+        code: w?.WorkshopCode ?? null,
+        startDate: w?.StartDate?.toISOString().slice(0, 10) ?? null,
+        endDate: w?.EndDate?.toISOString().slice(0, 10) ?? null,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const evaluateSubmitSchema = z.object({
+  /** Question key → answer. Ratings arrive as "1"–"5"; free text as a string. */
+  answers: z.record(z.string(), z.unknown()),
+});
+
+/**
+ * @openapi
+ * /api/public/evaluate/{slug}/submit:
+ *   post:
+ *     tags: [Public]
+ *     summary: Submit an evaluation
+ *     description: >
+ *       Writes one core.EvaluationResponse and one answer per question. No
+ *       registration is created — an evaluation is not attendance. A repeat
+ *       submission from the same client is accepted and ignored rather than
+ *       rejected, so a double-tap does not show an error.
+ *     security: []
+ *     responses:
+ *       200: { description: Accepted }
+ *       400: { description: Invalid answers }
+ *       404: { description: Not an evaluation link }
+ *       409: { description: Workshop has not concluded }
+ */
+publicRouter.post('/evaluate/:slug/submit', async (req, res, next) => {
+  try {
+    const slug = String(req.params.slug);
+    const ip = clientIp(req);
+
+    if (!rateLimit(`evalsubmit:${ip}`, 10, 60 * 60_000)) {
+      res.status(429).json({ error: 'rate_limited', message: 'Too many submissions. Try again later.' });
+      return;
+    }
+
+    const link = await findEvaluationLinkBySlug(slug);
+    if (!link) {
+      res.status(404).json({ error: 'not_found', message: 'This link is not valid.' });
+      return;
+    }
+    if (link.RevokedAt !== null || !link.IsActive) {
+      res.status(409).json({ error: 'closed', message: 'This evaluation is closed.' });
+      return;
+    }
+
+    const parsed = evaluateSubmitSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'bad_request', message: 'Invalid answers' });
+      return;
+    }
+
+    // Re-checked here, not only on the GET: a link that was open when the
+    // page loaded must not accept a submission after the workshop is moved.
+    const concluded = await query<{ Concluded: number }>(
+      `SELECT CASE WHEN COALESCE(EndDate, StartDate) IS NOT NULL
+                    AND COALESCE(EndDate, StartDate) < SYSUTCDATETIME()
+                   THEN 1 ELSE 0 END AS Concluded
+         FROM core.Workshop WHERE WorkshopID = @id`,
+      { id: { type: sql.Int, value: link.WorkshopID } },
+    );
+    if (concluded.recordset[0]?.Concluded !== 1) {
+      res.status(409).json({ error: 'not_open', message: 'This workshop has not concluded yet.' });
+      return;
+    }
+
+    const dedupeHash = hashIp(ip).toString('hex');
+
+    // A repeat submission is a double-tap, not an error. Answer it the same
+    // way as the first so the respondent sees a thank-you either way.
+    const existing = await query<{ id: number }>(
+      `SELECT TOP 1 EvaluationResponseID AS id
+         FROM core.EvaluationResponse
+        WHERE RegistrationLinkID = @link AND DedupeHash = @hash`,
+      {
+        link: { type: sql.Int, value: link.RegistrationLinkID },
+        hash: { type: sql.Char(64), value: dedupeHash },
+      },
+    );
+    if (existing.recordset.length) {
+      res.json({ accepted: true, duplicate: true });
+      return;
+    }
+
+    const form = await getVersionForLink(link.RegistrationLinkID);
+    if (!form) {
+      res.status(409).json({ error: 'not_open', message: 'This evaluation has no form.' });
+      return;
+    }
+
+    const byKey = new Map(form.questions.map((q) => [q.questionKey, q]));
+
+    const inserted = await query<{ id: number }>(
+      `INSERT INTO core.EvaluationResponse
+         (WorkshopID, FormTemplateVersionID, RegistrationLinkID, DedupeHash)
+       OUTPUT INSERTED.EvaluationResponseID AS id
+       VALUES (@ws, @ver, @link, @hash)`,
+      {
+        ws: { type: sql.Int, value: link.WorkshopID },
+        ver: { type: sql.Int, value: form.formTemplateVersionId },
+        link: { type: sql.Int, value: link.RegistrationLinkID },
+        hash: { type: sql.Char(64), value: dedupeHash },
+      },
+    );
+    const responseId = inserted.recordset[0]!.id;
+
+    // Only questions on the pinned version are written, so a crafted key
+    // cannot record an answer to a question the respondent was never shown.
+    for (const [key, raw] of Object.entries(parsed.data.answers)) {
+      const q = byKey.get(key);
+      if (!q) continue;
+
+      if (q.fieldType === 'rating' || q.fieldType === 'scale') {
+        const rating = Number(raw);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) continue;
+        await query(
+          `INSERT INTO core.EvaluationResponseAnswer
+             (EvaluationResponseID, EvalQuestID, FormQuestionID, Rating)
+           VALUES (@r, @eq, @q, @rating)`,
+          {
+            r: { type: sql.BigInt, value: responseId },
+            eq: { type: sql.Int, value: q.evalQuestId ?? null },
+            q: { type: sql.Int, value: q.formQuestionId },
+            rating: { type: sql.TinyInt, value: rating },
+          },
+        );
+        continue;
+      }
+
+      const text = typeof raw === 'string' ? raw.trim() : '';
+      if (!text) continue;
+      await query(
+        `INSERT INTO core.EvaluationResponseAnswer
+           (EvaluationResponseID, FormQuestionID, AnswerText)
+         VALUES (@r, @q, @text)`,
+        {
+          r: { type: sql.BigInt, value: responseId },
+          q: { type: sql.Int, value: q.formQuestionId },
+          text: { type: sql.NVarChar(sql.MAX), value: text.slice(0, 4000) },
+        },
+      );
+    }
+
+    res.json({ accepted: true, duplicate: false });
   } catch (err) {
     next(err);
   }

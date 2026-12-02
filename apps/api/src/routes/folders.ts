@@ -21,6 +21,7 @@ import type {
   PacketWorkshop,
   PacketWorkshopOption,
 } from '@pe/shared';
+import { questionsForEvalType } from '../services/evaluations.js';
 
 /**
  * Folder builder.
@@ -160,6 +161,7 @@ interface WorkshopRow {
   Room: number | null;
   SchoolYear: string | null;
   Notes: string | null;
+  EvalTypeID: number | null;
 }
 
 async function loadWorkshop(workshopId: number): Promise<WorkshopRow | null> {
@@ -167,7 +169,7 @@ async function loadWorkshop(workshopId: number): Promise<WorkshopRow | null> {
     `SELECT w.WorkshopID, w.WorkshopCode, n.WorkshopName,
             CONVERT(NVARCHAR(10), w.StartDate, 23) AS StartDate,
             w.DatesText, w.TimesText, w.Room,
-            sy.SchoolYear, w.Notes
+           sy.SchoolYear, w.Notes, w.EvalTypeID
        FROM core.Workshop w
        LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
        LEFT JOIN ref.SchoolYear sy ON sy.SchoolYearID = w.SchoolYearID
@@ -267,7 +269,12 @@ async function buildPacket(
     warnings: builtSections.filter((s) => !s.filled && s.note).map((s) => `${s.label}: ${s.note}`),
   };
 
-  return { detail, sections, notes: workshop.Notes };
+  // The workshop's own evaluation questions, so the printed sheet matches the
+  // catalog the results are recorded against. Empty for a workshop with no
+  // evaluation type; the sheet then falls back to generic questions.
+  const evalQuestions = (await questionsForEvalType(workshop.EvalTypeID)).map((q) => q.question);
+
+  return { detail, sections, notes: workshop.Notes, evalQuestions };
 }
 
 /**

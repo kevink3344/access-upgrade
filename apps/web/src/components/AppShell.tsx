@@ -56,6 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/payments', label: 'Payments & receipts', icon: IconPayments },
       { to: '/credit-slips', label: 'Credit slips', icon: IconCreditSlips },
       { to: '/training-requests', label: 'Training requests', icon: IconRequests },
+      { to: '/evaluations', label: 'Evaluations', icon: IconReports },
     ],
   },
   {

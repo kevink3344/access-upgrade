@@ -39,6 +39,22 @@ function packetQuery(
   return `?${qs.toString()}`;
 }
 
+/**
+ * Query string for an evaluations request.
+ *
+ * Every filter is optional, and an empty value must be omitted rather than
+ * sent as `?schoolYearId=` — the server coerces that to NaN and rejects the
+ * whole request.
+ */
+function evalQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+}
+
 export function setToken(token: string | null, remember = false): void {
   // Always clear both stores so switching modes can't leave a stale token
   // behind in the other one.
@@ -1068,6 +1084,57 @@ export const api = {
       request<{ sent: boolean; reason?: string }>(
         `/api/reports/subscriptions/${id}/send-now`,
         { method: 'POST' },
+      ),
+  },
+
+  evaluations: {
+    types: () =>
+      request<{ data: import('@pe/shared').EvaluationTypeSummary[] }>('/api/evaluations/types'),
+
+    defaultYear: () =>
+      request<{ schoolYearId: number | null }>('/api/evaluations/default-year'),
+
+    summary: (params: Record<string, string | number | undefined>) =>
+      request<import('@pe/shared').EvaluationSummary>(
+        `/api/evaluations/summary${evalQuery(params)}`,
+      ),
+
+    byQuestion: (params: Record<string, string | number | undefined>) =>
+      request<{ data: import('@pe/shared').EvaluationQuestionRow[] }>(
+        `/api/evaluations/by-question${evalQuery(params)}`,
+      ),
+
+    freeText: (kind: string, params: Record<string, string | number | undefined>) =>
+      request<{ data: import('@pe/shared').EvaluationFreeTextRow[] }>(
+        `/api/evaluations/free-text${evalQuery({ ...params, kind })}`,
+      ),
+
+    workshops: (params: Record<string, string | number | undefined>) =>
+      request<{ data: import('@pe/shared').EvaluationWorkshopOption[] }>(
+        `/api/evaluations/workshops${evalQuery(params)}`,
+      ),
+
+    workshop: (id: number) =>
+      request<{
+        workshopId: number;
+        workshopCode: string | null;
+        workshopName: string;
+        evalTypeId: number | null;
+        evalType: string | null;
+        concluded: boolean;
+        questions: { evalQuestId: number; question: string; num: number }[];
+        summaryCounts: { label: string; count: number; sessionNum: number | null }[];
+      }>(`/api/evaluations/workshops/${id}`),
+
+    link: (workshopId: number) =>
+      request<{ link: import('@pe/shared').EvaluationLink | null }>(
+        `/api/evaluations/workshops/${workshopId}/link`,
+      ),
+
+    createLink: (workshopId: number, reactivate = false) =>
+      request<{ link: import('@pe/shared').EvaluationLink }>(
+        `/api/evaluations/workshops/${workshopId}/link`,
+        { method: 'POST', body: JSON.stringify({ reactivate }) },
       ),
   },
 

@@ -859,6 +859,61 @@ CREATE TABLE core.WorkshopSummaryCount (
 );
 END
 
+-- =====================================================================
+--  Evaluation surveys (migration 038)
+--  See docs/plans/evaluations.md
+-- =====================================================================
+IF OBJECT_ID('core.EvaluationResponse', 'U') IS NULL
+BEGIN
+CREATE TABLE core.EvaluationResponse (
+    EvaluationResponseID  BIGINT IDENTITY(1,1) NOT NULL
+        CONSTRAINT PK_EvaluationResponse PRIMARY KEY,
+    WorkshopID            INT NOT NULL
+        CONSTRAINT FK_EvaluationResponse_Workshop REFERENCES core.Workshop(WorkshopID),
+    FormTemplateVersionID INT NULL
+        CONSTRAINT FK_EvaluationResponse_Version
+        REFERENCES core.FormTemplateVersion(FormTemplateVersionID),
+    RegistrationLinkID    INT NULL
+        CONSTRAINT FK_EvaluationResponse_Link
+        REFERENCES core.WorkshopRegistrationLink(RegistrationLinkID),
+    -- Anonymous by design: no ParticipantID. An evaluation is not attendance.
+    SubmittedAt           DATETIME2(0) NOT NULL
+        CONSTRAINT DF_EvaluationResponse_SubmittedAt DEFAULT SYSUTCDATETIME(),
+    -- SHA2_256 of the client IP + link slug, so one respondent cannot submit
+    -- twice without the address being stored.
+    DedupeHash            CHAR(64) NULL
+);
+CREATE INDEX IX_EvaluationResponse_Workshop ON core.EvaluationResponse(WorkshopID);
+CREATE INDEX IX_EvaluationResponse_Dedupe
+    ON core.EvaluationResponse(RegistrationLinkID, DedupeHash)
+    WHERE DedupeHash IS NOT NULL;
+END
+GO
+
+IF OBJECT_ID('core.EvaluationResponseAnswer', 'U') IS NULL
+BEGIN
+CREATE TABLE core.EvaluationResponseAnswer (
+    EvaluationResponseAnswerID BIGINT IDENTITY(1,1) NOT NULL
+        CONSTRAINT PK_EvaluationResponseAnswer PRIMARY KEY,
+    EvaluationResponseID       BIGINT NOT NULL
+        CONSTRAINT FK_ERA_Response REFERENCES core.EvaluationResponse(EvaluationResponseID),
+    -- A rating answer names the legacy question it corresponds to; a
+    -- free-text answer names the form question. Exactly one is set.
+    EvalQuestID                INT NULL
+        CONSTRAINT FK_ERA_Question REFERENCES core.EvalQuestion(EvalQuestID),
+    FormQuestionID             INT NULL
+        CONSTRAINT FK_ERA_FormQuestion REFERENCES core.FormQuestion(FormQuestionID),
+    Rating                     TINYINT NULL,
+    AnswerText                 NVARCHAR(MAX) NULL,
+    CONSTRAINT CK_ERA_Target
+        CHECK (EvalQuestID IS NOT NULL OR FormQuestionID IS NOT NULL),
+    CONSTRAINT CK_ERA_Rating
+        CHECK (Rating IS NULL OR Rating BETWEEN 1 AND 5)
+);
+CREATE INDEX IX_ERA_Response ON core.EvaluationResponseAnswer(EvaluationResponseID);
+END
+GO
+
 IF OBJECT_ID('core.OtherCount', 'U') IS NULL
 BEGIN
 CREATE TABLE core.OtherCount (
@@ -1410,7 +1465,7 @@ CREATE TABLE core.FormTemplate (
     IsActive       BIT           NOT NULL CONSTRAINT DF_FormTemplate_IsActive DEFAULT 1,
     -- Where submissions go: a registration, or a training request.
     Kind           NVARCHAR(30)  NOT NULL CONSTRAINT DF_FormTemplate_Kind DEFAULT 'registration'
-        CONSTRAINT CK_FormTemplate_Kind CHECK (Kind IN ('registration', 'trainingRequest')),
+        CONSTRAINT CK_FormTemplate_Kind CHECK (Kind IN ('registration', 'trainingRequest', 'evaluation')),
     -- Archived forms are retired rather than deleted: the row, its versions
     -- and its answers all stay, and it can be restored.
     ArchivedAt     DATETIME2     NULL,
@@ -1469,9 +1524,14 @@ CREATE TABLE core.FormQuestion (
     BranchOnQuestionID    INT           NULL
         CONSTRAINT FK_FormQuestion_BranchOn REFERENCES core.FormQuestion(FormQuestionID),
     BranchOptionValue     NVARCHAR(100) NULL,
+    -- Which legacy question a seeded evaluation question mirrors, so a new
+    -- evaluation form can be compared with the historical catalog
+    -- (migration 038).
+    EvalQuestID           INT           NULL
+        CONSTRAINT FK_FormQuestion_EvalQuestion REFERENCES core.EvalQuestion(EvalQuestID),
     CONSTRAINT UQ_FormQuestion_Key UNIQUE (FormTemplateVersionID, QuestionKey),
     CONSTRAINT CK_FormQuestion_FieldType
-        CHECK (FieldType IN ('text', 'longtext', 'number', 'select', 'radio', 'checkbox', 'agency', 'session'))
+        CHECK (FieldType IN ('text', 'longtext', 'number', 'select', 'radio', 'checkbox', 'agency', 'session', 'rating', 'scale'))
 );
 END
 GO

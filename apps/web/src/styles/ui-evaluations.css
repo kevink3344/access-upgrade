@@ -1,0 +1,248 @@
+/* =====================================================================
+   Evaluations — post-workshop evaluation surveys.
+
+   See docs/plans/evaluations.md. Ratings are shown as a distribution,
+   never as a bare average, because the data skews to 4 and 5.
+   ===================================================================== */
+
+.eval-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.eval-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ---- Summary ------------------------------------------------------- */
+
+.eval-summary {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(260px, 1.2fr);
+  gap: 24px;
+  align-items: center;
+}
+
+@media (max-width: 760px) {
+  .eval-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+.eval-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.eval-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eval-stat-value {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.eval-stat-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---- Distribution bar ---------------------------------------------- */
+
+.eval-distribution {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eval-dist-row {
+  display: grid;
+  grid-template-columns: 28px 1fr 56px;
+  align-items: center;
+  gap: 10px;
+}
+
+.eval-dist-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.eval-dist-track {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--surface-sunken, rgba(0, 0, 0, 0.06));
+  overflow: hidden;
+}
+
+.eval-dist-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent, #2563eb);
+  transition: width 160ms ease;
+}
+
+.eval-dist-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+/* ---- Panels -------------------------------------------------------- */
+
+.eval-panel-head {
+  padding: 16px 18px 0;
+}
+
+.eval-panel-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.eval-panel-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ---- Free-text tabs ------------------------------------------------ */
+
+.eval-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px 18px 0;
+}
+
+.eval-tab {
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.eval-tab:hover {
+  color: var(--text);
+}
+
+.eval-tab.is-active {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.eval-comments {
+  list-style: none;
+  margin: 0;
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eval-comment {
+  border-left: 3px solid var(--border, rgba(0, 0, 0, 0.12));
+  padding: 2px 0 2px 12px;
+}
+
+.eval-comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.eval-comment p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.eval-chip {
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--surface-sunken, rgba(0, 0, 0, 0.06));
+  font-size: 11px;
+}
+
+/* ---- Collection link ----------------------------------------------- */
+
+.eval-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px 18px;
+}
+
+.eval-link-url {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface-sunken, rgba(0, 0, 0, 0.06));
+  word-break: break-all;
+}
+
+.eval-link-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---- Public rating control ----------------------------------------- */
+
+.eval-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.eval-rating-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.16));
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.eval-rating-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.eval-rating-option:has(input:checked) {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.eval-rating-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.eval-rating-legend {
+  font-size: 12px;
+  color: var(--text-muted);
+  width: 100%;
+}

@@ -188,3 +188,49 @@ describe('tidyTime', () => {
     expect(tidyTime(null)).toBeNull();
   });
 });
+
+describe('evaluation sheet questions', () => {
+  /**
+   * The sheet a participant fills in must ask the questions their answers are
+   * recorded against. Before this, a Teacher sheet printed four generic
+   * questions while the catalog held ten different ones.
+   */
+  function evalSheetHtml(evalQuestions?: string[]): string {
+    const detail = detailFor(3);
+    return renderPacketHtml(
+      {
+        detail,
+        sections: ['eval-teacher'],
+        notes: null,
+        ...(evalQuestions ? { evalQuestions } : {}),
+      },
+      false,
+    );
+  }
+
+  it('prints the workshop catalog questions, in order', () => {
+    const html = evalSheetHtml([
+      'The goals/objectives were made clear to me.',
+      'The presenter was knowledgeable and effective.',
+    ]);
+
+    expect(html).toContain('1. The goals/objectives were made clear to me.');
+    expect(html).toContain('2. The presenter was knowledgeable and effective.');
+    // The free-text line follows the catalog, numbered after it.
+    expect(html).toContain('3. What is one thing we could improve?');
+  });
+
+  it('falls back to the generic questions when the catalog is empty', () => {
+    // 86 Community and 13 Parent Module workshops have no catalog at all; an
+    // empty sheet would be worse than a generic one.
+    const html = evalSheetHtml([]);
+
+    expect(html).toContain('1. How well did this workshop meet the stated objectives?');
+    expect(html).toContain('5. What is one thing we could improve?');
+  });
+
+  it('uses the generic questions when none are supplied', () => {
+    const html = evalSheetHtml();
+    expect(html).toContain('How knowledgeable and prepared was the presenter?');
+  });
+});

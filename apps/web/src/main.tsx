@@ -49,6 +49,8 @@ import { ApiDocsPage } from './pages/ApiDocsPage';
 import { SettingsPage, SettingsUnavailable } from './pages/SettingsPage';
 import { DropdownListsPage } from './pages/DropdownListsPage';
 import { PublicRegisterPage } from './pages/PublicRegisterPage';
+import { PublicEvaluatePage } from './pages/PublicEvaluatePage';
+import { EvaluationsPage } from './pages/EvaluationsPage';
 import { FormPreviewPage } from './pages/FormPreviewPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -117,6 +119,7 @@ const ROUTES: Record<string, string> = {
   '/credit-slips': 'Credit slips',
   '/school-cash': 'School Cash matching',
   '/training-requests': 'Training requests',
+  '/evaluations': 'Evaluations',
   '/folders': 'Folder builder',
   '/reports': 'Reports hub',
   '/admin': 'Notifications',
@@ -141,6 +144,13 @@ function Router() {
   const publicMatch = /^\/register\/([A-Za-z0-9_-]+)\/?$/.exec(path);
   if (publicMatch) {
     return <PublicRegisterPage slug={publicMatch[1]!} />;
+  }
+
+  // Evaluation links are anonymous, so they are public too — checked before
+  // auth for the same reason as registration.
+  const evaluateMatch = /^\/evaluate\/([A-Za-z0-9_-]+)\/?$/.exec(path);
+  if (evaluateMatch) {
+    return <PublicEvaluatePage slug={evaluateMatch[1]!} />;
   }
 
   if (loading) {
@@ -178,6 +188,7 @@ function Router() {
 
   if (path === '/payments') return <PaymentsPage />;
   if (path === '/training-requests') return <TrainingRequestsPage />;
+  if (path === '/evaluations') return <EvaluationsPage />;
   if (path === '/credit-slips') return <CreditSlipsPage />;
   if (path === '/school-cash') return <SchoolCashPage />;
   if (path === '/certificates') return <CertificatesPage />;

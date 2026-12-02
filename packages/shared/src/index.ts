@@ -1390,6 +1390,92 @@ export interface ReportRunResponse {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Evaluations (post-workshop evaluation surveys)                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One evaluation type, with how much data it actually has.
+ *
+ * Three of the seven types have a question catalog but have never received a
+ * response. The screen keeps them selectable and says so, rather than hiding
+ * them and leaving staff to wonder whether the page is broken.
+ */
+export interface EvaluationTypeSummary {
+  evalTypeId: number;
+  name: string;
+  workshops: number;
+  responses: number;
+}
+
+/** The rating distribution for one question, plus the average that qualifies it. */
+export interface EvaluationQuestionRow {
+  evalQuestId: number | null;
+  question: string;
+  evalType: string | null;
+  responses: number;
+  r1: number;
+  r2: number;
+  r3: number;
+  r4: number;
+  r5: number;
+  avg: number | null;
+}
+
+export interface EvaluationSummary {
+  /** Responses counted: legacy ratings plus new rating answers. */
+  responses: number;
+  workshops: number;
+  /** 1–5 counts across every question, for the headline distribution. */
+  distribution: { rating: number; count: number }[];
+  avg: number | null;
+  /** Free-text entries across all five tables. */
+  comments: number;
+  /** Why the result is empty, when it is. Null when there is data. */
+  emptyReason: string | null;
+}
+
+/** Which free-text table a tab reads. */
+export type EvaluationFreeTextKind =
+  | 'likedMost'
+  | 'likedLeast'
+  | 'practices'
+  | 'comments'
+  | 'presenterComments';
+
+export interface EvaluationFreeTextRow {
+  workshopId: number;
+  workshopCode: string | null;
+  workshopName: string;
+  startDate: string | null;
+  evalType: string | null;
+  text: string;
+}
+
+export interface EvaluationWorkshopOption {
+  workshopId: number;
+  workshopCode: string | null;
+  workshopName: string;
+  startDate: string | null;
+  endDate: string | null;
+  schoolYear: string | null;
+  evalType: string | null;
+  /** True once the workshop has concluded, so an evaluation link may be sent. */
+  concluded: boolean;
+  responses: number;
+}
+
+/** The link staff share to collect evaluations for one workshop. */
+export interface EvaluationLink {
+  registrationLinkId: number;
+  slug: string;
+  isActive: boolean;
+  formTemplateId: number;
+  formTemplateVersionId: number | null;
+  responses: number;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Scheduled report subscriptions                                     */
 /* ------------------------------------------------------------------ */
 
@@ -1599,7 +1685,11 @@ export type FormFieldType =
    * chosen session's label (e.g. "10:00 AM â€“ 11:00 AM"), so the answer stays
    * readable even after a session is edited or removed.
    */
-  | 'session';
+  | 'session'
+  /** A 1–5 evaluation rating. Only evaluation forms use these. */
+  | 'rating'
+  /** A 1–5 rating with a per-question legend. Only evaluation forms use these. */
+  | 'scale';
 
 export interface FormQuestion {
   formQuestionId: number;
@@ -1619,6 +1709,11 @@ export interface FormQuestion {
   branchOptionValue: string | null;
   /** The page this question is asked on. Null = the page-less form. */
   pageId: number | null;
+  /**
+   * The legacy evaluation question this one mirrors, so a new answer pools
+   * with the historical ones. Null for every non-evaluation form.
+   */
+  evalQuestId: number | null;
 }
 
 /** One page of a paginated form. A version with no pages is a single form. */
@@ -1702,7 +1797,7 @@ export interface FormTemplateSummary {
  * core.TrainingRequest, so the submission appears on the Training requests
  * screen instead of the registrations list.
  */
-export type FormTemplateKind = 'registration' | 'trainingRequest';
+export type FormTemplateKind = 'registration' | 'trainingRequest' | 'evaluation';
 
 /** One registration's custom answers. */
 export interface FormAnswerGroup {
