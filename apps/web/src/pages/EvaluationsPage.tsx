@@ -62,7 +62,10 @@ function DistributionBar({
 }
 
 export function EvaluationsPage() {
-  const [schoolYearId, setSchoolYearId] = useState<string>('');
+  // null until the default year loads; '' means the user picked "All years".
+  // The two must stay distinct, or the default-year effect below would
+  // immediately undo the user's choice.
+  const [schoolYearId, setSchoolYearId] = useState<string | null>(null);
   const [evalTypeId, setEvalTypeId] = useState<string>('');
   const [workshopId, setWorkshopId] = useState<string>('');
   const [tab, setTab] = useState<EvaluationFreeTextKind>('likedMost');
@@ -85,7 +88,7 @@ export function EvaluationsPage() {
   // current school year would land on an empty table, since 2025-26 and
   // 2026-27 have none.
   useEffect(() => {
-    if (schoolYearId === '' && defaultYear) {
+    if (schoolYearId === null && defaultYear) {
       if (defaultYear.schoolYearId != null) setSchoolYearId(String(defaultYear.schoolYearId));
       else if (years?.data?.[0]?.id) setSchoolYearId(String(years.data[0].id));
     }
@@ -177,7 +180,7 @@ export function EvaluationsPage() {
               <label htmlFor="ev-year">School year</label>
               <select
                 id="ev-year"
-                value={schoolYearId}
+                value={schoolYearId ?? ''}
                 onChange={(e) => {
                   setSchoolYearId(e.target.value);
                   setWorkshopId('');
