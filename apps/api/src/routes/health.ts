@@ -64,14 +64,22 @@ healthRouter.get('/', (_req, res) => {
  *                     Deployment label such as "TEST SITE". Null when the
  *                     MODE environment variable is blank or unset.
  *                   example: TEST SITE
+ *                 platform:
+ *                   type: string
+ *                   nullable: true
+ *                   description: >
+ *                     Deployment platform such as "SANDBOX", shown in the app
+ *                     header. Null when PLATFORM is blank or unset.
+ *                   example: SANDBOX
  */
 healthRouter.get('/config', async (_req, res, next) => {
   try {
     const mode = env.MODE && env.MODE.length > 0 ? env.MODE : null;
+    const platform = env.PLATFORM && env.PLATFORM.length > 0 ? env.PLATFORM : null;
     // The login screen's look, so it is right before anyone signs in. Not
     // cached: an admin's change should show on the next page load.
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ mode, loginTheme: await getLoginTheme() });
+    res.json({ mode, platform, loginTheme: await getLoginTheme() });
   } catch (err) {
     next(err);
   }

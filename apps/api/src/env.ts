@@ -27,6 +27,13 @@ const schema = z.object({
    */
   MODE: z.string().trim().optional(),
 
+  /**
+   * Deployment platform label shown as a badge in the app header, e.g.
+   * "SANDBOX". Blank or absent means no badge, so production needs no
+   * configuration. `PLATFORM` is accepted as an alias.
+   */
+  PLATFORM: z.string().trim().optional(),
+
   AZURE_SQL_SERVER: z.string().min(1),
   AZURE_SQL_DATABASE: z.string().min(1),
   AZURE_SQL_USER: z.string().min(1),

@@ -182,7 +182,11 @@ export const api = {
 
   /** Non-sensitive UI config, e.g. the deployment badge. */
   config: () =>
-    request<{ mode: string | null; loginTheme: import('@pe/shared').LoginTheme }>(
+    request<{
+      mode: string | null;
+      platform: string | null;
+      loginTheme: import('@pe/shared').LoginTheme;
+    }>(
       '/health/config',
       // The theme changes when an admin picks one; a cached copy would keep
       // showing the old panel on the login screen.

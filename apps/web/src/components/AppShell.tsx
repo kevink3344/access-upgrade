@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { AuthUser } from '@pe/shared';
 import { useAuth } from '../auth';
+import { api } from '../api';
 import {
   IconDashboard,
   IconWorkshops,
@@ -125,6 +127,15 @@ export function AppShell({
   const { user, signOut } = useAuth();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [navOpen, setNavOpen] = useState(false);
+
+  // Deployment platform badge (e.g. "SANDBOX") from the API's PLATFORM value.
+  // A failure here must never break the shell, so errors leave it hidden.
+  const { data: config } = useQuery({
+    queryKey: ['config'],
+    queryFn: api.config,
+    staleTime: 5 * 60 * 1000,
+  });
+  const platform = config?.platform ?? null;
 
   // Below 1024px the sidebar is replaced by a drawer, opened from the
   // topbar. Lock the page behind it and close it on Escape.
@@ -261,6 +272,8 @@ export function AppShell({
               height={26}
             />
           </a>
+          {/* Deployment platform badge, immediately after the sidebar toggle. */}
+          {platform && <span className="topbar-platform">{platform}</span>}
           <div className="topbar-actions">
             <ThemeToggle />
             {user && <NotificationBell />}

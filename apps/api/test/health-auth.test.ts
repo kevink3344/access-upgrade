@@ -25,6 +25,7 @@ describe.skipIf(!hasDatabase)('health', () => {
     const res = await api.get('/health/config');
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('mode');
+    expect(res.body).toHaveProperty('platform');
   });
 });
 
