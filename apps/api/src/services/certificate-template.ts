@@ -128,6 +128,10 @@ export function renderCertificateHtml(model: CertificateModel): string {
   const pageW = landscape ? '11in' : '8.5in';
   const pageH = landscape ? '8.5in' : '11in';
   const scale = landscape ? 0.82 : 1;
+  // Landscape has far more width than the content needs, so the body is
+  // narrowed to keep the text at a readable measure; the signature block is
+  // pinned above the footer rather than floating in the middle of the sheet.
+  const bodyWidth = landscape ? '7.6in' : '100%';
 
   const logo = t.logoDataUri
     ? `<img class="logo" src="${t.logoDataUri}" alt="Project Enlightenment" />`
@@ -266,6 +270,9 @@ export function renderCertificateHtml(model: CertificateModel): string {
   }
 
   /* ---- body ---- */
+  .body {
+    width: ${bodyWidth}; margin: 0 auto;
+  }
   .presented {
     text-align: center; font-size: ${(13 * scale).toFixed(1)}pt;
     color: #212121; margin-bottom: ${(0.08 * scale).toFixed(3)}in;
@@ -284,6 +291,12 @@ export function renderCertificateHtml(model: CertificateModel): string {
     text-align: center; font-size: ${(13 * scale).toFixed(1)}pt;
     color: #212121; margin-bottom: ${(0.22 * scale).toFixed(3)}in; line-height: 1.5;
   }
+  /* Landscape has the same content on a shorter sheet, so the gaps between
+     blocks tighten instead of pooling into one blank band. */
+  ${landscape ? `.presented { margin-bottom: 0.04in; }
+  .name { margin: 0.08in 0.4in 0.1in; padding-bottom: 0.05in; }
+  .cert-type { margin-bottom: 0.08in; }
+  .series { margin-bottom: 0.12in; }` : ''}
   .series-name { font-weight: 600; }
 
   .workshops {
@@ -334,7 +347,8 @@ export function renderCertificateHtml(model: CertificateModel): string {
   /* ---- signatures ---- */
   .signatures {
     display: flex; justify-content: space-around; gap: 0.5in;
-    margin: ${(0.18 * scale).toFixed(3)}in 0 ${(0.16 * scale).toFixed(3)}in;
+    margin: ${(0.18 * scale).toFixed(3)}in auto ${(0.16 * scale).toFixed(3)}in;
+    width: ${bodyWidth};
   }
   .sig { flex: 1; text-align: center; }
   .sig-line { border-top: 1px solid #212121; margin-bottom: 5px; }
@@ -376,14 +390,16 @@ export function renderCertificateHtml(model: CertificateModel): string {
     ${t.subtitle ? `<div class="subtitle">${esc(t.subtitle)}</div>` : ''}
     <div class="divider"></div>
 
-    <div class="presented">This certifies that</div>
-    <div class="name">${esc(p.fullName)}</div>
-    ${v.certificateType ? `<div class="cert-type">${esc(p.certificateType)} Certificate</div>` : ''}
+    <div class="body">
+      <div class="presented">This certifies that</div>
+      <div class="name">${esc(p.fullName)}</div>
+      ${v.certificateType ? `<div class="cert-type">${esc(p.certificateType)} Certificate</div>` : ''}
 
-    ${v.programTitle ? `<div class="series">participated in the following Project Enlightenment workshop series: ${seriesLine}</div>` : ''}
-    ${workshopList}
-    ${customText}
-    ${o?.imagePlacement === 'body' ? overrideImage : ''}
+      ${v.programTitle ? `<div class="series">participated in the following Project Enlightenment workshop series: ${seriesLine}</div>` : ''}
+      ${workshopList}
+      ${customText}
+      ${o?.imagePlacement === 'body' ? overrideImage : ''}
+    </div>
 
     <div class="metrics">
       ${v.inclusiveDates
