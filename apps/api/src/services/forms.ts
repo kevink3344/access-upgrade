@@ -1070,7 +1070,12 @@ export async function publishVersion(versionId: number, actor: string): Promise<
 
 export async function updateTemplate(
   formTemplateId: number,
-  patch: { name?: string; description?: string | null; isActive?: boolean },
+  patch: {
+    name?: string;
+    description?: string | null;
+    isActive?: boolean;
+    introText?: string | null;
+  },
   actor: string,
 ): Promise<void> {
   const sets: string[] = ['UpdatedBy = @by', 'UpdatedAt = SYSUTCDATETIME()'];
@@ -1090,6 +1095,10 @@ export async function updateTemplate(
   if (patch.isActive !== undefined) {
     sets.push('IsActive = @active');
     params.active = { type: sql.Bit, value: patch.isActive ? 1 : 0 };
+  }
+  if (patch.introText !== undefined) {
+    sets.push('IntroText = @intro');
+    params.intro = { type: sql.NVarChar(sql.MAX), value: patch.introText };
   }
 
   await query(

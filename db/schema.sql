@@ -1475,6 +1475,10 @@ CREATE TABLE core.FormTemplate (
     -- The form's own banner (migration 032). The bytes live in
     -- core.CertificateAsset; alt text travels with the image because the
     -- banner's heading is inside the pixels.
+    -- The sentence under the heading on a standalone form's public page.
+    -- Rich text (the HelpText subset); NULL uses the built-in wording for the
+    -- form's kind. See migration 041.
+    IntroText      NVARCHAR(MAX) NULL,
     HeaderAssetID  INT           NULL
         CONSTRAINT FK_FormTemplate_HeaderAsset
         REFERENCES core.CertificateAsset (CertificateAssetID),

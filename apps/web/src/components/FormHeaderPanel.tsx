@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { helpHtmlToText } from '@pe/shared';
 import { api, HttpError, getToken } from '../api';
+import { RichTextEditor } from './RichTextEditor';
 
 /**
  * The form's own banner.
@@ -24,6 +26,7 @@ export function FormHeaderPanel({
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [altText, setAltText] = useState('');
+  const [introText, setIntroText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Object URL of the image currently on screen, revoked on change. */
@@ -37,6 +40,12 @@ export function FormHeaderPanel({
   useEffect(() => {
     if (data) setAltText(data.headerAltText ?? '');
   }, [data]);
+
+  // Seed the intro box once per fetch, not on every render: re-setting it
+  // while staff type would fight the caret.
+  useEffect(() => {
+    if (data) setIntroText(data.introText ?? '');
+  }, [data?.introText]);
 
   // The authenticated image route needs the bearer token, which an <img>
   // cannot send, so the bytes are fetched once and shown from a blob URL.
@@ -81,6 +90,19 @@ export function FormHeaderPanel({
       refresh();
     },
     onError: (e) => setError(e instanceof HttpError ? e.message : 'Could not save the image.'),
+  });
+
+  const saveIntro = useMutation({
+    mutationFn: (html: string) =>
+      api.forms.update(formTemplateId, { introText: helpHtmlToText(html).trim() ? html : null }),
+    onSuccess: () => {
+      setNotice('Intro text saved.');
+      setError(null);
+      // The preview and the public page both read it.
+      void qc.invalidateQueries({ queryKey: ['form-preview', formTemplateId] });
+      void qc.invalidateQueries({ queryKey: ['form-header', formTemplateId] });
+    },
+    onError: (e) => setError(e instanceof HttpError ? e.message : 'Could not save the intro text.'),
   });
 
   const remove = useMutation({
@@ -153,6 +175,34 @@ export function FormHeaderPanel({
         <figure className="form-header-preview">
           <img src={previewSrc} alt={data?.headerAltText ?? ''} />
         </figure>
+      )}
+
+      <div className="field">
+        <label htmlFor="form-intro-text">Intro text</label>
+        <RichTextEditor
+          id="form-intro-text"
+          value={introText}
+          disabled={!canEdit || saveIntro.isPending}
+          placeholder="The sentence under the form's heading, e.g. what this form is for and who should complete it."
+          onChange={setIntroText}
+        />
+        <span className="field-hint">
+          Shown under the form's heading on the public page. Leave it blank to use the
+          standard sentence for this kind of form.
+        </span>
+      </div>
+
+      {canEdit && (
+        <div className="row-actions" style={{ marginBottom: 14 }}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => saveIntro.mutate(introText)}
+            disabled={saveIntro.isPending}
+          >
+            {saveIntro.isPending ? 'Saving…' : 'Save intro text'}
+          </button>
+        </div>
       )}
 
       <div className="field">

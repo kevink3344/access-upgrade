@@ -86,6 +86,12 @@ a contact address finds the request. The API filter is
 chosen; the location explanation appears only when "Please explain below." is
 ticked.
 
+**Editable intro text.** The sentence under the form's heading is stored on the
+template as rich text (`core.FormTemplate.IntroText`, migration 041) and edited
+in the Form Designer's *Header image* panel. It uses the same sanitised HTML
+subset as question help text, and is re-sanitised when rendered. Leaving it
+blank falls back to the built-in wording for the form's kind.
+
 **No billing.** A TPC request is free of charge, so the screen carries none of
 the training-request billing machinery: the detail drawer has no
 *Quotes & payments* tab, the list has no Stage / Invoice / Amount due columns,

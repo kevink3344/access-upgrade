@@ -872,8 +872,16 @@ export const api = {
         body: JSON.stringify(body),
       }),
 
-    update: (id: number, body: { name?: string; description?: string | null; isActive?: boolean }) =>
-      request<void>(`/api/forms/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    update: (
+      id: number,
+      body: {
+        name?: string;
+        description?: string | null;
+        isActive?: boolean;
+        /** Rich text; the API sanitises it and stores NULL when it is empty. */
+        introText?: string | null;
+      },
+    ) => request<void>(`/api/forms/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
     archive: (id: number) => request<void>(`/api/forms/${id}/archive`, { method: 'POST' }),
     restore: (id: number) => request<void>(`/api/forms/${id}/restore`, { method: 'POST' }),

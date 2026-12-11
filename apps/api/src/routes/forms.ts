@@ -23,6 +23,7 @@ import {
   saveDraft,
   updateTemplate,
 } from '../services/forms.js';
+import { isHelpHtmlEmpty, sanitizeHelpHtml } from '@pe/shared';
 
 export const formsRouter = Router();
 
@@ -156,6 +157,21 @@ formsRouter.patch('/:id', requireAuth, requireRole(...EDIT_ROLES), async (req, r
         name: z.string().min(1).max(100).optional(),
         description: z.string().max(500).nullable().optional(),
         isActive: z.boolean().optional(),
+        /**
+         * Rich text, sanitised here rather than trusted from the browser: the
+         * same subset as question help text, rendered on a public page.
+         * An empty result means "use the built-in sentence", stored as NULL.
+         */
+        introText: z
+          .string()
+          .max(4000)
+          .nullable()
+          .optional()
+          .transform((v) => {
+            if (v === undefined) return undefined;
+            const clean = sanitizeHelpHtml(v);
+            return isHelpHtmlEmpty(clean) ? null : clean;
+          }),
       })
       .safeParse(req.body);
 
@@ -536,8 +552,13 @@ formsRouter.get('/answers/participant/:participantId', requireAuth, async (req, 
 
 /** Header image state for the editor: whether there is one, and its alt text. */
 async function headerState(formTemplateId: number) {
-  const r = await query<{ HeaderAssetID: number | null; HeaderAltText: string | null }>(
-    `SELECT HeaderAssetID, HeaderAltText FROM core.FormTemplate WHERE FormTemplateID = @id`,
+  const r = await query<{
+    HeaderAssetID: number | null;
+    HeaderAltText: string | null;
+    IntroText: string | null;
+  }>(
+    `SELECT HeaderAssetID, HeaderAltText, IntroText
+       FROM core.FormTemplate WHERE FormTemplateID = @id`,
     { id: { type: sql.Int, value: formTemplateId } },
   );
   const row = r.recordset[0];
@@ -547,6 +568,7 @@ async function headerState(formTemplateId: number) {
     headerAltText: row.HeaderAltText,
     /** Authenticated bytes for the editor and the preview. */
     headerImageUrl: row.HeaderAssetID === null ? null : `/api/forms/${formTemplateId}/header/image`,
+    introText: row.IntroText,
   };
 }
 
@@ -947,6 +969,7 @@ formsRouter.get(
       paymentUrl: null,
       headerImageUrl: header?.hasHeaderImage ? header.headerImageUrl : null,
       headerAltText: header?.headerAltText ?? null,
+      introText: header?.introText ?? null,
       preview: {
         formName: tpl.Name,
         versionNumber: version?.versionNumber ?? null,

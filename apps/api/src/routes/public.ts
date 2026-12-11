@@ -114,6 +114,19 @@ async function getHeaderAltText(formTemplateId: number | null): Promise<string |
   return r.recordset[0]?.HeaderAltText ?? null;
 }
 
+/**
+ * The sentence under the form's heading, as stored rich text. Null when the
+ * form has none, so the page falls back to its built-in wording for the kind.
+ */
+async function getIntroText(formTemplateId: number | null): Promise<string | null> {
+  if (formTemplateId === null) return null;
+  const r = await query<{ IntroText: string | null }>(
+    `SELECT IntroText FROM core.FormTemplate WHERE FormTemplateID = @id`,
+    { id: { type: sql.Int, value: formTemplateId } },
+  );
+  return r.recordset[0]?.IntroText ?? null;
+}
+
 async function resolveSlug(slug: string): Promise<ResolvedLink | null> {  // LEFT JOIN the workshop: a standalone form link has none, and an INNER
   // JOIN would make it look like the slug does not exist.
   const r = await query<ResolvedLink>(
@@ -363,6 +376,7 @@ publicRouter.get('/registration-links/:slug', async (req, res, next) => {
       headerImageUrl:
         link.FormTemplateID === null ? null : `/api/public/forms/${link.FormTemplateID}/header`,
       headerAltText: await getHeaderAltText(link.FormTemplateID),
+      introText: await getIntroText(link.FormTemplateID),
       opensAt: link.OpensAt?.toISOString() ?? null,
       // Sent to the browser so the confirmation screen can forward the
       // registrant to payment. Only exposed while the link is actually open.

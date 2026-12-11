@@ -843,14 +843,23 @@ export function PublicRegisterPage({
               would say the same thing twice. Without a banner the heading
               is the only thing naming the form, so it stays. */}
           {!link.headerImageUrl && (
-            <>
-              <h1>{tpc ? 'Teacher Parent Consultant request' : 'Training request'}</h1>
-              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13.5 }}>
-                {tpc
-                  ? 'Ask your Project Enlightenment Teacher Parent Consultant for a Universals training or a Facilitated Discussion.'
-                  : 'Tell us what training you would like Project Enlightenment to deliver.'}
-              </p>
-            </>
+            <h1>{tpc ? 'Teacher Parent Consultant request' : 'Training request'}</h1>
+          )}
+          {/* Staff can replace the sentence in the Form Designer; until they
+              do, the built-in wording for this kind is shown. It is stored as
+              the same sanitised subset as question help text. */}
+          {link.introText ? (
+            <div
+              className="public-intro"
+              style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13.5 }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHelpHtml(link.introText) }}
+            />
+          ) : (
+            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13.5 }}>
+              {tpc
+                ? 'Ask your Project Enlightenment Teacher Parent Consultant for a Universals training or a Facilitated Discussion.'
+                : 'Tell us what training you would like Project Enlightenment to deliver.'}
+            </p>
           )}
         </div>
 

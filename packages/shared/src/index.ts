@@ -1157,6 +1157,11 @@ kind: 'registration' | 'trainingRequest' | 'tpcRequest';
   headerImageUrl: string | null;
   /** Required alongside the banner; the heading is inside the pixels. */
   headerAltText: string | null;
+  /**
+   * The sentence under the heading, as sanitised rich text. Null when the form
+   * has none, in which case the page shows its built-in wording for the kind.
+   */
+  introText: string | null;
   opensAt: string | null;
   /** True when staff configured a payment redirect for this link. */
   redirectToPayment: boolean;
@@ -1202,6 +1207,8 @@ export interface FormHeaderState {
   headerAltText: string | null;
   /** Authenticated bytes for the editor and the preview. */
   headerImageUrl: string | null;
+  /** The editable sentence under the heading; null means the built-in one. */
+  introText: string | null;
 }
 
 /** Who the registrant is. Drives which questions the public form asks. */export type RegistrantRole = 'Educator' | 'Parent/caregiver';
