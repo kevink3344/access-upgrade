@@ -19,10 +19,18 @@ const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
 export function FormHeaderPanel({
   formTemplateId,
   canEdit,
+  /**
+   * Which half to render. The editor shows them on separate tabs, so each
+   * tab gets only its own controls rather than one long column.
+   */
+  section = 'all',
 }: {
   formTemplateId: number;
   canEdit: boolean;
+  section?: 'all' | 'intro' | 'image';
 }) {
+  const showIntro = section === 'all' || section === 'intro';
+  const showImage = section === 'all' || section === 'image';
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [altText, setAltText] = useState('');
@@ -152,13 +160,23 @@ export function FormHeaderPanel({
 
   return (
     <div className="form-header-panel">
-      <div className="form-header-panel-head">
-        <h3>Header image</h3>
-        <p className="field-hint">
-          Replaces the standard Project Enlightenment lockup on this form’s public page.
-          Use one combined banner — the logo and title baked into a single image.
-        </p>
-      </div>
+      {showImage && (
+        <div className="form-header-panel-head">
+          <h3>Header image</h3>
+          <p className="field-hint">
+            Replaces the standard Project Enlightenment lockup on this form’s public page.
+            Use one combined banner — the logo and title baked into a single image.
+          </p>
+        </div>
+      )}
+      {showIntro && !showImage && (
+        <div className="form-header-panel-head">
+          <h3>Intro text</h3>
+          <p className="field-hint">
+            The sentence under the form’s heading on the public page.
+          </p>
+        </div>
+      )}
 
       {error && (
         <div className="alert alert-error" role="alert">
@@ -171,38 +189,44 @@ export function FormHeaderPanel({
         </div>
       )}
 
+      {showIntro && (
+        <>
+          <div className="field">
+            <label htmlFor="form-intro-text">Intro text</label>
+            <RichTextEditor
+              id="form-intro-text"
+              value={introText}
+              disabled={!canEdit || saveIntro.isPending}
+              placeholder="The sentence under the form's heading, e.g. what this form is for and who should complete it."
+              onChange={setIntroText}
+            />
+            <span className="field-hint">
+              Shown under the form's heading on the public page. Leave it blank to use the
+              standard sentence for this kind of form.
+            </span>
+          </div>
+
+          {canEdit && (
+            <div className="row-actions" style={{ marginBottom: 14 }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => saveIntro.mutate(introText)}
+                disabled={saveIntro.isPending}
+              >
+                {saveIntro.isPending ? 'Saving…' : 'Save intro text'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {showImage && (
+        <>
       {previewSrc && (
         <figure className="form-header-preview">
           <img src={previewSrc} alt={data?.headerAltText ?? ''} />
         </figure>
-      )}
-
-      <div className="field">
-        <label htmlFor="form-intro-text">Intro text</label>
-        <RichTextEditor
-          id="form-intro-text"
-          value={introText}
-          disabled={!canEdit || saveIntro.isPending}
-          placeholder="The sentence under the form's heading, e.g. what this form is for and who should complete it."
-          onChange={setIntroText}
-        />
-        <span className="field-hint">
-          Shown under the form's heading on the public page. Leave it blank to use the
-          standard sentence for this kind of form.
-        </span>
-      </div>
-
-      {canEdit && (
-        <div className="row-actions" style={{ marginBottom: 14 }}>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => saveIntro.mutate(introText)}
-            disabled={saveIntro.isPending}
-          >
-            {saveIntro.isPending ? 'Saving…' : 'Save intro text'}
-          </button>
-        </div>
       )}
 
       <div className="field">
@@ -247,6 +271,8 @@ export function FormHeaderPanel({
             </button>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );

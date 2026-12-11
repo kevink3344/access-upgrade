@@ -95,6 +95,12 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
   const [pages, setPages] = useState<FormPageDraft[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
+  /**
+   * Which section of the form is open. The page used to be one long scroll —
+   * questions, then the header image panel below them — which buried the
+   * banner settings under a 16-question list.
+   */
+  const [tab, setTab] = useState<'questions' | 'intro' | 'image'>('questions');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -222,6 +228,7 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
 
   const takenKeys = useMemo(() => new Set(questions.map((q) => q.questionKey)), [questions]);
   const active = selected !== null ? questions[selected] : undefined;
+  const questionCount = questions.length;
 
   function patch(index: number, changes: Partial<FormQuestionDraft>) {
     setQuestions((prev) => prev.map((q, i) => (i === index ? { ...q, ...changes } : q)));
@@ -446,7 +453,37 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
         </div>
       )}
 
-      <div className="form-editor-page-body">
+      <div className="form-editor-tabs" role="tablist" aria-label="Form sections">
+        {(
+          [
+            ['questions', 'Questions', questionCount],
+            ['intro', 'Intro', 0],
+            ['image', 'Image', 0],
+          ] as const
+        ).map(([key, label, count]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            id={`form-tab-${key}`}
+            className="drawer-tab"
+            aria-selected={tab === key}
+            aria-controls={`form-panel-${key}`}
+            onClick={() => setTab(key)}
+          >
+            {label}
+            {count > 0 && <span className="drawer-tab-count">{count}</span>}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'questions' && (
+      <div
+        className="form-editor-page-body"
+        role="tabpanel"
+        id="form-panel-questions"
+        aria-labelledby="form-tab-questions"
+      >
         <div className="form-editor-list">
             <div className="form-editor-list-head">
               <span>{pages.length > 0 ? 'Pages & questions' : 'Questions'}</span>
@@ -823,10 +860,37 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
             )}
         </div>
       </div>
+      )}
 
-      <div className="card" style={{ marginTop: 18 }}>
-        <FormHeaderPanel formTemplateId={formTemplateId} canEdit={!!canEdit} />
-      </div>
+      {tab === 'intro' && (
+        <div
+          className="card"
+          role="tabpanel"
+          id="form-panel-intro"
+          aria-labelledby="form-tab-intro"
+        >
+          <FormHeaderPanel
+            formTemplateId={formTemplateId}
+            canEdit={!!canEdit}
+            section="intro"
+          />
+        </div>
+      )}
+
+      {tab === 'image' && (
+        <div
+          className="card"
+          role="tabpanel"
+          id="form-panel-image"
+          aria-labelledby="form-tab-image"
+        >
+          <FormHeaderPanel
+            formTemplateId={formTemplateId}
+            canEdit={!!canEdit}
+            section="image"
+          />
+        </div>
+      )}
     </div>
   );
 }

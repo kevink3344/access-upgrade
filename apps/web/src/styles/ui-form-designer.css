@@ -61,6 +61,19 @@
   .form-title-input { font-size: 22px; }
 }
 
+/* Section tabs: Questions / Intro / Image. Reuses the drawer's tab look so
+   the app has one tab idiom, but sits on the page rather than a panel. */
+.form-editor-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--surface-neutral);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.form-editor-tabs .drawer-tab { flex: 0 0 auto; }
+
 /* Two columns on a page, not a fixed-height drawer: the whole page scrolls,
    so a long question list is never trapped behind the fold. */
 .form-editor-page-body {
