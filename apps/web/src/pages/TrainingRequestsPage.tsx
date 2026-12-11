@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { TrainingRequestRow } from '@pe/shared';
+import type { StoredRequestKind, TrainingRequestRow } from '@pe/shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { AppShell } from '../components/AppShell';
@@ -12,11 +12,36 @@ import { monthLabel, ymd } from '../components/WorkshopCalendar';
 
 type View = 'table' | 'calendar';
 
-const VIEW_KEY = 'pe.trainingRequests.view';
+/**
+ * The two screens that read core.TrainingRequest. They share this component
+ * because the table, filters and drawer are identical; only the form kind,
+ * the labels and the storage keys differ.
+ */
+export const SCREENS = {
+  trainingRequest: {
+    path: '/training-requests',
+    title: 'Training requests',
+    heading: 'Training requests',
+    blurb: 'On-site training an agency has asked for, from quote to invoice.',
+    searchPlaceholder: 'Search agency, contact, or invoice number…',
+    emptyNoun: 'training requests',
+    viewKey: 'pe.trainingRequests.view',
+  },
+  tpcRequest: {
+    path: '/tpc-requests',
+    title: 'TPC Form',
+    heading: 'Teacher Parent Consultant requests',
+    blurb:
+      'Universals trainings and Facilitated Discussions a school has asked its Teacher Parent Consultant for.',
+    searchPlaceholder: 'Search school, contact, or consultant…',
+    emptyNoun: 'TPC requests',
+    viewKey: 'pe.tpcRequests.view',
+  },
+} as const;
 
-function readView(): View {
+function readView(viewKey: string): View {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'calendar' ? 'calendar' : 'table';
+    return localStorage.getItem(viewKey) === 'calendar' ? 'calendar' : 'table';
   } catch {
     return 'table';
   }
@@ -29,6 +54,15 @@ function fmtDate(iso: string | null): string {
     day: 'numeric',
     year: 'numeric',
   });
+}
+
+/**
+ * A count from the status chips. The API returns 0 for an empty set, but an
+ * older build returned null (SUM over no rows), so treat a missing value as 0
+ * rather than crashing the whole screen on it.
+ */
+function fmtCount(n: number | null | undefined): string {
+  return (n ?? 0).toLocaleString();
 }
 
 function fmtMoney(n: number | null): string {
@@ -60,7 +94,23 @@ const STATUS_OPTIONS = [
 
 type Status = (typeof STATUS_OPTIONS)[number][0];
 
-export function TrainingRequestsPage() {
+/**
+ * A TPC request is free of charge, so the billing filters would only ever
+ * return the whole list. The screen offers the two that still mean something.
+ */
+const TPC_STATUS_OPTIONS = STATUS_OPTIONS.filter(
+  ([v]) => v === 'all' || v === 'active' || v === 'inactive',
+);
+
+export function TrainingRequestsPage({
+  kind = 'trainingRequest',
+}: {
+  /** Which form kind this screen lists. */
+  kind?: StoredRequestKind;
+} = {}) {
+  const screen = SCREENS[kind];
+  /** A TPC request is free of charge, so every billing element is left out. */
+  const isTpc = kind === 'tpcRequest';
   const { user } = useAuth();
   const canEdit = user && ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'EDITOR'].includes(user.role);
   const canDelete = user && ['SUPER_ADMIN', 'ADMIN'].includes(user.role);
@@ -73,7 +123,7 @@ export function TrainingRequestsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
 
-  const [view, setView] = useState<View>(readView);
+  const [view, setView] = useState<View>(() => readView(screen.viewKey));
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -83,7 +133,7 @@ export function TrainingRequestsPage() {
 
   const pageSize = 25;
 
-  // Deep links: /training-requests?edit=<id>
+  // Deep links: /training-requests?edit=<id>, /tpc-requests?edit=<id>
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const edit = params.get('edit');
@@ -103,7 +153,7 @@ export function TrainingRequestsPage() {
   }, [search]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['training-requests', debounced, status, sort, page],
+    queryKey: ['training-requests', kind, debounced, status, sort, page],
     queryFn: () =>
       api.trainingRequests.list({
         page,
@@ -111,6 +161,7 @@ export function TrainingRequestsPage() {
         q: debounced || undefined,
         status,
         sort,
+        kind,
       }),
     enabled: view === 'table',
   });
@@ -118,8 +169,8 @@ export function TrainingRequestsPage() {
   // The calendar opens on the newest request, not on today: nothing has been
   // requested since 2019, so "today" would land on an empty month.
   const latest = useQuery({
-    queryKey: ['training-requests', 'calendar-seed'],
-    queryFn: () => api.trainingRequests.list({ page: 1, pageSize: 1, sort: 'recent' }),
+    queryKey: ['training-requests', kind, 'calendar-seed'],
+    queryFn: () => api.trainingRequests.list({ page: 1, pageSize: 1, sort: 'recent', kind }),
     staleTime: 10 * 60_000,
   });
 
@@ -144,13 +195,14 @@ export function TrainingRequestsPage() {
   }, [cursor]);
 
   const calendar = useQuery({
-    queryKey: ['training-requests', 'calendar', range.from, range.to, debounced, status],
+    queryKey: ['training-requests', kind, 'calendar', range.from, range.to, debounced, status],
     queryFn: () =>
       api.trainingRequests.calendar({
         from: range.from,
         to: range.to,
         q: debounced || undefined,
         status,
+        kind,
       }),
     enabled: view === 'calendar',
   });
@@ -163,7 +215,7 @@ export function TrainingRequestsPage() {
   function changeView(next: View) {
     setView(next);
     try {
-      localStorage.setItem(VIEW_KEY, next);
+      localStorage.setItem(screen.viewKey, next);
     } catch {
       /* storage is a convenience; the toggle still works without it */
     }
@@ -187,11 +239,11 @@ export function TrainingRequestsPage() {
   }
 
   return (
-    <AppShell currentPath="/training-requests" title="Training requests">
+    <AppShell currentPath={screen.path} title={screen.title}>
       <div className="page-head">
         <div>
-          <h2>Training requests</h2>
-          <p>On-site training an agency has asked for, from quote to invoice.</p>
+          <h2>{screen.heading}</h2>
+          <p>{screen.blurb}</p>
         </div>
         {canEdit && (
           <button type="button" className="btn btn-primary" onClick={openCreate}>
@@ -202,11 +254,11 @@ export function TrainingRequestsPage() {
 
       <div className="toolbar">
         <div className="field toolbar-search">
-          <label htmlFor="tr-search" className="visually-hidden">Search training requests</label>
+          <label htmlFor="tr-search" className="visually-hidden">Search {screen.emptyNoun}</label>
           <input
             id="tr-search"
             type="search"
-            placeholder="Search agency, contact, or invoice number…"
+            placeholder={screen.searchPlaceholder}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -222,7 +274,7 @@ export function TrainingRequestsPage() {
               setPage(1);
             }}
           >
-            {STATUS_OPTIONS.map(([v, label]) => (
+            {(isTpc ? TPC_STATUS_OPTIONS : STATUS_OPTIONS).map(([v, label]) => (
               <option key={v} value={v}>{label}</option>
             ))}
           </select>
@@ -266,21 +318,25 @@ export function TrainingRequestsPage() {
         <span className="toolbar-count">
           {view === 'calendar'
             ? `${(calendar.data?.data.length ?? 0).toLocaleString()} this month`
-            : `${total.toLocaleString()} requests`}
+            : `${total.toLocaleString()} ${screen.emptyNoun}`}
         </span>
       </div>
 
       {counts && (
         <p className="tab-summary" style={{ marginTop: -4 }}>
-          {counts.all.toLocaleString()} total · {counts.active.toLocaleString()} active ·{' '}
-          {counts.invoiced.toLocaleString()} invoiced · {counts.uninvoiced.toLocaleString()} not invoiced
+          {fmtCount(counts.all)} total · {fmtCount(counts.active)} active
+          {!isTpc && (
+            <>
+              {' '}· {fmtCount(counts.invoiced)} invoiced · {fmtCount(counts.uninvoiced)} not invoiced
+            </>
+          )}
         </p>
       )}
 
       {isError && (
         <div className="alert alert-error" role="alert">
           <span>
-            Could not load training requests.
+            Could not load {screen.emptyNoun}.
             {error instanceof Error ? ` ${error.message}` : ''}
           </span>
         </div>
@@ -373,8 +429,8 @@ export function TrainingRequestsPage() {
               <IconRequests width={28} height={28} />
               <p style={{ marginTop: 10 }}>
                 {debounced || status !== 'all'
-                  ? 'No training requests match your filters.'
-                  : 'No training requests yet.'}
+                  ? `No ${screen.emptyNoun} match your filters.`
+                  : `No ${screen.emptyNoun} yet.`}
               </p>
             </div>
           ) : (
@@ -385,9 +441,10 @@ export function TrainingRequestsPage() {
                   <th scope="col">Requested by</th>
                   <th scope="col">Requested</th>
                   <th scope="col" className="num">Participants</th>
-                  <th scope="col">Stage</th>
-                  <th scope="col">Invoice</th>
-                  <th scope="col" className="num">Amount due</th>
+                  {/* A TPC request is free of charge: no quote, no invoice. */}
+                  {!isTpc && <th scope="col">Stage</th>}
+                  {!isTpc && <th scope="col">Invoice</th>}
+                  {!isTpc && <th scope="col" className="num">Amount due</th>}
                   <th scope="col" className="num">Actions</th>
                 </tr>
               </thead>
@@ -414,16 +471,20 @@ export function TrainingRequestsPage() {
                     </td>
                     <td data-label="Requested">{fmtDate(r.RequestDate)}</td>
                     <td data-label="Participants" className="num">{r.ParticipantCount ?? '—'}</td>
-                    <td data-label="Stage"><StageCell r={r} /></td>
-                    <td data-label="Invoice">
-                      {r.InvoiceNum ?? '—'}
-                      {r.InvoiceDate && (
-                        <div className="muted" style={{ fontSize: 12 }}>
-                          {fmtDate(r.InvoiceDate)}
-                        </div>
-                      )}
-                    </td>
-                    <td data-label="Amount due" className="num">{fmtMoney(r.AmtDue)}</td>
+                    {!isTpc && <td data-label="Stage"><StageCell r={r} /></td>}
+                    {!isTpc && (
+                      <td data-label="Invoice">
+                        {r.InvoiceNum ?? '—'}
+                        {r.InvoiceDate && (
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            {fmtDate(r.InvoiceDate)}
+                          </div>
+                        )}
+                      </td>
+                    )}
+                    {!isTpc && (
+                      <td data-label="Amount due" className="num">{fmtMoney(r.AmtDue)}</td>
+                    )}
                     <td data-label="Actions" className="num">
                       <span className="row-actions">
                         <button
@@ -478,6 +539,7 @@ export function TrainingRequestsPage() {
       {drawerOpen && (
         <TrainingRequestDrawer
           trainingRequestId={editingId}
+          kind={kind}
           canEdit={!!canEdit}
           canDelete={!!canDelete}
           onClose={() => setDrawerOpen(false)}

@@ -1463,9 +1463,11 @@ CREATE TABLE core.FormTemplate (
     Name           NVARCHAR(100) NOT NULL,
     Description    NVARCHAR(500) NULL,
     IsActive       BIT           NOT NULL CONSTRAINT DF_FormTemplate_IsActive DEFAULT 1,
-    -- Where submissions go: a registration, or a training request.
+    -- Where submissions go: a registration, a training request, or a Teacher
+    -- Parent Consultant request. The latter two share core.TrainingRequest but
+    -- are listed on separate screens.
     Kind           NVARCHAR(30)  NOT NULL CONSTRAINT DF_FormTemplate_Kind DEFAULT 'registration'
-        CONSTRAINT CK_FormTemplate_Kind CHECK (Kind IN ('registration', 'trainingRequest', 'evaluation')),
+        CONSTRAINT CK_FormTemplate_Kind CHECK (Kind IN ('registration', 'trainingRequest', 'tpcRequest', 'evaluation')),
     -- Archived forms are retired rather than deleted: the row, its versions
     -- and its answers all stay, and it can be restored.
     ArchivedAt     DATETIME2     NULL,
@@ -1509,9 +1511,11 @@ CREATE TABLE core.FormQuestion (
         CONSTRAINT FK_FormQuestion_Version REFERENCES core.FormTemplateVersion(FormTemplateVersionID),
     SortOrder             INT           NOT NULL,
     QuestionKey           NVARCHAR(50)  NOT NULL,
-    Label                 NVARCHAR(200) NOT NULL,
+    -- 500: the TPC form's questions are fixed wording running to several
+    -- sentences (migration 040).
+    Label                 NVARCHAR(500) NOT NULL,
     HelpText              NVARCHAR(MAX) NULL,   -- rich text; see migration 034
-    Placeholder           NVARCHAR(100) NULL,
+    Placeholder           NVARCHAR(500) NULL,
     FieldType             NVARCHAR(20)  NOT NULL,
     IsRequired            BIT           NOT NULL CONSTRAINT DF_FormQuestion_IsRequired DEFAULT 0,
     OptionsJson           NVARCHAR(MAX) NULL,
@@ -1523,7 +1527,7 @@ CREATE TABLE core.FormQuestion (
     -- BranchOptionValue. Both NULL = always shown.
     BranchOnQuestionID    INT           NULL
         CONSTRAINT FK_FormQuestion_BranchOn REFERENCES core.FormQuestion(FormQuestionID),
-    BranchOptionValue     NVARCHAR(100) NULL,
+    BranchOptionValue     NVARCHAR(500) NULL,
     -- Which legacy question a seeded evaluation question mirrors, so a new
     -- evaluation form can be compared with the historical catalog
     -- (migration 038).

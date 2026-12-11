@@ -20,13 +20,31 @@ import { query, sql, type SqlParam } from '../db.js';
 /**
  * Where a form's submissions are stored.
  *
- * `registration` writes a Participant/Registration. `trainingRequest` writes a
- * core.TrainingRequest instead, so the submission shows up on the Training
- * requests screen rather than the registrations list.
+ * `registration` writes a Participant/Registration. `trainingRequest` and
+ * `tpcRequest` both write a core.TrainingRequest, so their submissions show up
+ * on the Training requests and TPC Form screens respectively rather than the
+ * registrations list. They share the table but are separate kinds because the
+ * two screens list them apart.
  */
-export type FormTemplateKind = 'registration' | 'trainingRequest' | 'evaluation';
+export type FormTemplateKind = 'registration' | 'trainingRequest' | 'tpcRequest' | 'evaluation';
 
-export const FORM_KINDS: FormTemplateKind[] = ['registration', 'trainingRequest', 'evaluation'];
+export const FORM_KINDS: FormTemplateKind[] = [
+  'registration',
+  'trainingRequest',
+  'tpcRequest',
+  'evaluation',
+];
+
+/** The kinds stored in core.TrainingRequest. */
+export type StoredRequestKind = 'trainingRequest' | 'tpcRequest';
+
+/**
+ * The form kinds that write a core.TrainingRequest, and so go through
+ * `createTrainingRequestFromAnswers`. Anything else is a registration.
+ */
+export function isStoredRequestKind(kind: FormTemplateKind): kind is StoredRequestKind {
+  return kind === 'trainingRequest' || kind === 'tpcRequest';
+}
 
 export type FieldType =
   | 'text'
@@ -352,6 +370,148 @@ export function trainingRequestQuestions(): Omit<DraftQuestion, 'sortOrder'>[] {
 }
 
 /**
+ * The Teacher Parent Consultant form: a school asking its assigned TPC for a
+ * Universals training or a Facilitated Discussion.
+ *
+ * Same storage as a training request — a core.TrainingRequest row plus one
+ * FormAnswer per question — but a different question set, and it is listed on
+ * its own screen. The keys `agency`, `requestedBy`, `requestedByEmail`,
+ * `requestPhone` and `requestDescription` are shared with
+ * `trainingRequestQuestions()` so `createTrainingRequestFromAnswers` fills the
+ * contact columns without knowing which form it came from.
+ */
+export function tpcRequestQuestions(): Omit<DraftQuestion, 'sortOrder'>[] {
+  const q = (
+    questionKey: string,
+    label: string,
+    fieldType: FieldType,
+    extra: Partial<Omit<DraftQuestion, 'sortOrder' | 'questionKey' | 'label' | 'fieldType'>> = {},
+  ): Omit<DraftQuestion, 'sortOrder'> => ({
+    questionKey,
+    label,
+    helpText: null,
+    placeholder: null,
+    fieldType,
+    isRequired: false,
+    options: [],
+    maxLength: null,
+    mapsToColumn: null,
+    isBuiltIn: false,
+    branchOnQuestionKey: null,
+    branchOptionValue: null,
+    ...extra,
+  });
+
+  const FACILITATED_DISCUSSION = 'A Facilitated Discussion on a topic of my choice';
+  const EXPLAIN_BELOW = 'Please explain below.';
+
+  return [
+    q('agency', 'Name of Center/Preschool/Agency requesting training', 'agency', {
+      isRequired: true,
+      mapsToColumn: 'TrainingRequest.AgencyID',
+      isBuiltIn: true,
+    }),
+    q('requestedBy', 'Contact Name', 'text', {
+      isRequired: true,
+      maxLength: 100,
+      mapsToColumn: 'TrainingRequest.RequestedBy',
+      isBuiltIn: true,
+    }),
+    q('contactAddress', 'Contact Address', 'text', { maxLength: 200 }),
+    q('requestPhone', 'Contact Phone Number', 'text', {
+      maxLength: 14,
+      mapsToColumn: 'TrainingRequest.RequestPhone',
+      isBuiltIn: true,
+    }),
+    q('requestedByEmail', 'Contact Email Address', 'text', {
+      isRequired: true,
+      maxLength: 100,
+      mapsToColumn: 'TrainingRequest.RequestEmail',
+      isBuiltIn: true,
+    }),
+    q(
+      'assignedConsultant',
+      "Who is your school's assigned Project Enlightenment Teacher Parent Consultant?",
+      'select',
+      {
+        options: [
+          'LaKecia Benjamin',
+          'Derisha Brooks',
+          'Tulia Finucci',
+          'Lori Herrel',
+          'Sojourner McKnight',
+          'Beth Partington',
+          'Megdhan Shivel',
+          'Nikki Smoot',
+          'My school does not have an assigned Teacher Parent Consultant',
+          'Other',
+        ],
+      },
+    ),
+    q(
+      'participatedBefore',
+      'Has your Center/Preschool/Agency participated in a Universals training or Facilitated Discussion offered by your Project Enlightenment Teacher Parent Consultant before?',
+      'radio',
+      { options: ['Yes', 'No'] },
+    ),
+    q('topic', 'What topic are you interested in?', 'select', {
+      options: [
+        'Schedules and Routines (daily schedules, routines, meetings, teacher-directed activities, transitions)',
+        'Behavior Expectations and Rules (classroom expectations, rules, procedures, teacher language)',
+        'Positive Relationships (teacher-child engagement, play, and conversation)',
+        'Effective Directions and Feedback (communication skills, giving directions, providing positive descriptive feedback)',
+        FACILITATED_DISCUSSION,
+      ],
+    }),
+    q(
+      'facilitatedDiscussionTopic',
+      'If you answered Facilitated Discussion in the previous question, please describe the topic you are interested in discussing. Please remember that CEUs are not available for Facilitated Discussions. If this does not apply, write "Not applicable."',
+      'longtext',
+      { branchOnQuestionKey: 'topic', branchOptionValue: FACILITATED_DISCUSSION },
+    ),
+    q('preferredDates', 'Preferred Dates - Please list at least 3 specific dates', 'longtext'),
+    q('preferredTimeOfDay', 'Preferred Time of Day', 'text', { maxLength: 100 }),
+    q('estimatedParticipants', 'Estimated Number of Participants', 'number'),
+    q(
+      'ceuChoice',
+      'CEUs are available for participants attending a Universals training. In order for participants to earn CEUs, a completed Workshop Roster for CEUs of all participants must be emailed to peworkshops@wcpss.net at least 3 weeks before the date of the training.',
+      'radio',
+      {
+        options: [
+          'I would like my staff to receive CEUs for the Universals Training. I agree that I will send the completed roster to peworkshops@wcpss.net at least 3 weeks before the training date. I also understand that CEUs will not be available if the roster is not received at least three weeks before the training date.',
+          'We do not need CEUs for this training',
+          'Other',
+        ],
+      },
+    ),
+    q(
+      'locationAmenities',
+      'Please tell us about your planned training location. Does it have the following?',
+      'checkbox',
+      {
+        options: [
+          'A space big enough for all participants to comfortably sit and take notes (adult chairs and tables preferred)',
+          'A projection & sound system with compatible connections to a PC laptop computer (HDMI cable recommended)',
+          'Access to the Wi-Fi',
+          'A table for sign-in sheets and handouts',
+          EXPLAIN_BELOW,
+        ],
+      },
+    ),
+    q('locationExplanation', 'Please explain below.', 'longtext', {
+      branchOnQuestionKey: 'locationAmenities',
+      branchOptionValue: EXPLAIN_BELOW,
+    }),
+    q(
+      'requestDescription',
+      'Please enter any other relevant information you wish to share about this request. Please remember to make a copy of the Workshop Roster for CEUs prior to exiting this form and send it to peworkshops@wcpss.net at least 3 weeks prior to your training date if you are scheduling a Universals training and requesting CEUs for your staff.',
+      'longtext',
+      { mapsToColumn: 'TrainingRequest.Description', isBuiltIn: true },
+    ),
+  ];
+}
+
+/**
  * Next free id for a non-IDENTITY table.
  *
  * The read and the write are one statement, so concurrent callers cannot both
@@ -650,9 +810,9 @@ export async function createTrainingRequestFromAnswers(
 /**
  * Record every answer on a training-request form.
  *
- * Only the five mapped keys reach core.TrainingRequest; the rest would be
- * lost without this. Built-in keys are stored too, so the Form answers tab
- * shows exactly what the requester saw rather than only the extras.
+ * Only the mapped keys reach core.TrainingRequest; the rest would be lost
+ * without this. Built-in keys are stored too, so the Form answers tab shows
+ * exactly what the requester saw rather than only the extras.
  */
 export async function saveTrainingRequestAnswers(
   trainingRequestId: number,
@@ -671,6 +831,8 @@ export async function saveTrainingRequestAnswers(
     if (Array.isArray(raw)) {
       if (raw.length === 0) continue;
       const list = raw.map(String);
+      // A checkbox answer is a list; store it as JSON and as a readable line
+      // so the Form answers tab and the search both work without parsing.
       answerJson = JSON.stringify(list);
       answerText = list.join(', ');
     } else if (raw === null || raw === undefined || raw === '') {
@@ -717,9 +879,15 @@ export async function createTemplate(input: {
 
   // A new template starts as an unpublished v1. A registration form gets only
   // the questions the public page always asks (role, name, email, phone,
-  // agency); a training request form gets the request fields instead. Either
-  // way it is not a copy of whatever form was created last.
-  const seed = kind === 'trainingRequest' ? trainingRequestQuestions() : requiredQuestions();
+  // agency); a training request form gets the request fields instead, and a
+  // TPC form its own question set. Either way it is not a copy of whatever
+  // form was created last.
+  const seed =
+    kind === 'trainingRequest'
+      ? trainingRequestQuestions()
+      : kind === 'tpcRequest'
+        ? tpcRequestQuestions()
+        : requiredQuestions();
 
   const versionId = await insertVersion(
     templateId,
@@ -799,9 +967,11 @@ async function insertVersion(
         ver: { type: sql.Int, value: versionId },
         sort: { type: sql.Int, value: q.sortOrder },
         key: { type: sql.NVarChar(50), value: q.questionKey },
-        label: { type: sql.NVarChar(200), value: q.label },
+        // Bound at the column's width (migration 040): a longer label than the
+        // declared type is a TDS error, not a truncation.
+        label: { type: sql.NVarChar(500), value: q.label },
         help: { type: sql.NVarChar(sql.MAX), value: q.helpText ?? null },
-        ph: { type: sql.NVarChar(100), value: q.placeholder ?? null },
+        ph: { type: sql.NVarChar(500), value: q.placeholder ?? null },
         type: { type: sql.NVarChar(20), value: q.fieldType },
         req: { type: sql.Bit, value: q.isRequired ? 1 : 0 },
         opts: { type: sql.NVarChar(sql.MAX), value: q.options.length ? JSON.stringify(q.options) : null },
@@ -809,7 +979,7 @@ async function insertVersion(
         maps: { type: sql.NVarChar(50), value: q.mapsToColumn ?? null },
         builtIn: { type: sql.Bit, value: q.isBuiltIn ? 1 : 0 },
         branchOn: { type: sql.Int, value: branchOnId },
-        branchVal: { type: sql.NVarChar(100), value: branchOnId ? (q.branchOptionValue ?? null) : null },
+        branchVal: { type: sql.NVarChar(500), value: branchOnId ? (q.branchOptionValue ?? null) : null },
         page: { type: sql.Int, value: pageId },
       },
     );

@@ -639,6 +639,8 @@ export const api = {
         q?: string;
         status?: 'all' | 'active' | 'inactive' | 'invoiced' | 'uninvoiced';
         sort?: 'recent' | 'oldest' | 'agency';
+        /** Which screen: the Training requests list or the TPC Form list. */
+        kind?: 'all' | 'trainingRequest' | 'tpcRequest';
       } = {},
     ) => {
       const qs = new URLSearchParams();
@@ -657,10 +659,12 @@ export const api = {
       to: string;
       q?: string;
       status?: 'all' | 'active' | 'inactive' | 'invoiced' | 'uninvoiced';
+      kind?: 'all' | 'trainingRequest' | 'tpcRequest';
     }) => {
       const qs = new URLSearchParams({ from: params.from, to: params.to });
       if (params.q) qs.set('q', params.q);
       if (params.status && params.status !== 'all') qs.set('status', params.status);
+      if (params.kind && params.kind !== 'all') qs.set('kind', params.kind);
       return request<import('@pe/shared').TrainingRequestCalendarResponse>(
         `/api/training-requests/calendar?${qs}`,
       );

@@ -119,6 +119,7 @@ const ROUTES: Record<string, string> = {
   '/credit-slips': 'Credit slips',
   '/school-cash': 'School Cash matching',
   '/training-requests': 'Training requests',
+  '/tpc-requests': 'TPC Form',
   '/evaluations': 'Evaluations',
   '/folders': 'Folder builder',
   '/reports': 'Reports hub',
@@ -188,6 +189,7 @@ function Router() {
 
   if (path === '/payments') return <PaymentsPage />;
   if (path === '/training-requests') return <TrainingRequestsPage />;
+  if (path === '/tpc-requests') return <TrainingRequestsPage kind="tpcRequest" />;
   if (path === '/evaluations') return <EvaluationsPage />;
   if (path === '/credit-slips') return <CreditSlipsPage />;
   if (path === '/school-cash') return <SchoolCashPage />;

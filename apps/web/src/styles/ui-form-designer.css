@@ -12,6 +12,55 @@
   padding: 1px 7px;
 }
 
+/* The form title is edited in place, so it looks like the heading it replaces
+   until hovered or focused. */
+.form-title-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: text;
+  border-radius: 4px;
+}
+
+.form-title-edit-icon {
+  font-size: 0.62em;
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.form-title-edit:hover .form-title-edit-icon,
+.form-title-edit:focus-visible .form-title-edit-icon { opacity: 1; }
+
+.form-title-edit:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+.form-title-edit:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
+}
+
+/* Matches the h2 it replaces, so the header does not jump when editing starts. */
+.form-title-input {
+  margin-top: 4px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  max-width: 100%;
+  width: 32ch;
+  padding: 2px 8px;
+}
+
+@media (max-width: 640px) {
+  .form-title-input { font-size: 22px; }
+}
+
 /* Two columns on a page, not a fixed-height drawer: the whole page scrolls,
    so a long question list is never trapped behind the fold. */
 .form-editor-page-body {

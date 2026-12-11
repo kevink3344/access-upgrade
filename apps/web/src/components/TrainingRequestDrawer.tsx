@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TrainingRequestWrite } from '@pe/shared';
+import type { StoredRequestKind, TrainingRequestWrite } from '@pe/shared';
 import { api, HttpError } from '../api';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useResizableDrawer } from '../hooks/useResizableDrawer';
@@ -38,16 +38,23 @@ type Errors = Record<string, string>;
  */
 export function TrainingRequestDrawer({
   trainingRequestId,
+  kind = 'trainingRequest',
   canEdit,
   canDelete,
   onClose,
 }: {
   trainingRequestId: number | null;
+  /**
+   * Which screen opened the drawer. A TPC request is a submitted form, so its
+   * answers are what staff came to read and the drawer opens on that tab.
+   */
+  kind?: StoredRequestKind;
   canEdit: boolean;
   /** Deleting is super-admin/admin only, and only for requests with no history. */
   canDelete: boolean;
   onClose: () => void;
 }) {
+  const isTpc = kind === 'tpcRequest';
   const isEdit = trainingRequestId !== null;
   const qc = useQueryClient();
 
@@ -69,7 +76,7 @@ export function TrainingRequestDrawer({
   /** Which tab is showing. Only meaningful when editing an existing request. */
   const [tab, setTab] = useState<
     'request' | 'financials' | 'scheduled' | 'contacts' | 'form'
-  >('request');
+  >(isTpc ? 'form' : 'request');
 
   const { data: existing, isLoading } = useQuery({
     queryKey: ['training-request', trainingRequestId],
@@ -200,9 +207,10 @@ export function TrainingRequestDrawer({
     save.mutate();
   }
 
+  const noun = isTpc ? 'TPC request' : 'training request';
   const title = isEdit
-    ? (existing?.AgencyName ?? `Training request ${trainingRequestId}`)
-    : 'Add training request';
+    ? (existing?.AgencyName ?? `${noun} ${trainingRequestId}`)
+    : `Add ${noun}`;
 
   return (
     <div className="drawer-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -235,22 +243,26 @@ export function TrainingRequestDrawer({
             >
               Request
             </button>
-            <button
-              type="button"
-              role="tab"
-              id="tab-financials"
-              className="drawer-tab"
-              aria-selected={tab === 'financials'}
-              aria-controls="panel-financials"
-              onClick={() => setTab('financials')}
-            >
-              Quotes &amp; payments
-              {existing.quotes.length + existing.payments.length > 0 && (
-                <span className="drawer-tab-count">
-                  {existing.quotes.length + existing.payments.length}
-                </span>
-              )}
-            </button>
+            {/* A TPC request is free of charge, so it never has a quote or a
+                payment and the tab is left out entirely. */}
+            {!isTpc && (
+              <button
+                type="button"
+                role="tab"
+                id="tab-financials"
+                className="drawer-tab"
+                aria-selected={tab === 'financials'}
+                aria-controls="panel-financials"
+                onClick={() => setTab('financials')}
+              >
+                Quotes &amp; payments
+                {existing.quotes.length + existing.payments.length > 0 && (
+                  <span className="drawer-tab-count">
+                    {existing.quotes.length + existing.payments.length}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               role="tab"
@@ -259,6 +271,7 @@ export function TrainingRequestDrawer({
               aria-selected={tab === 'scheduled'}
               aria-controls="panel-scheduled"
               onClick={() => setTab('scheduled')}
+              hidden={isTpc && existing.scheduled.length === 0}
             >
               Scheduled workshops
               {existing.scheduled.length > 0 && (
@@ -516,7 +529,7 @@ export function TrainingRequestDrawer({
           </form>
         ) : null}
 
-        {isEdit && existing && tab === 'financials' && (
+        {isEdit && existing && !isTpc && tab === 'financials' && (
           <div
             className="drawer-body"
             role="tabpanel"

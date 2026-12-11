@@ -17,12 +17,20 @@ export const trainingRequestsRouter = Router();
 
 const EDIT_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'EDITOR'] as const;
 
+/**
+ * Which screen is asking. `trainingRequest` and `tpcRequest` are stored in the
+ * same table, so each screen filters to its own form kind. `all` is used by
+ * nothing in the UI but keeps the parameter honest for reporting.
+ */
+const kindQuery = z.enum(['all', 'trainingRequest', 'tpcRequest']).default('all');
+
 const listQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
   q: z.string().trim().optional(),
   status: z.enum(['all', 'active', 'inactive', 'invoiced', 'uninvoiced']).default('all'),
   sort: z.enum(['recent', 'oldest', 'agency']).default('recent'),
+  kind: kindQuery,
 });
 
 /**
@@ -83,21 +91,50 @@ const SORTS: Record<string, string> = {
 };
 
 /**
- * The search + status filters shared by the list and the calendar, so the two
- * views always agree on what "matching" means. Every column is aliased to
- * `t` (request) and `a` (agency) in both queries.
+ * The form kind a request came from, as a correlated subquery.
+ *
+ * A request is linked to its form only through the answers it produced:
+ * FormAnswer -> FormQuestion -> FormTemplateVersion -> FormTemplate. Rows with
+ * no answers (hand-entered or imported from Access) have no kind and belong to
+ * neither screen, so a kind filter excludes them.
  */
-function buildFilters(q: string | undefined, status: string): { sql: string; params: Record<string, SqlParam> } {
+const KIND_SUBQUERY = `(SELECT TOP 1 ft.Kind
+           FROM core.FormAnswer fa
+           JOIN core.FormQuestion fq ON fq.FormQuestionID = fa.FormQuestionID
+           JOIN core.FormTemplateVersion fv ON fv.FormTemplateVersionID = fq.FormTemplateVersionID
+           JOIN core.FormTemplate ft ON ft.FormTemplateID = fv.FormTemplateID
+          WHERE fa.TrainingRequestID = t.TrainingRequestID)`;
+
+/**
+ * The search + status + kind filters shared by the list and the calendar, so
+ * the two views always agree on what "matching" means. Every column is aliased
+ * to `t` (request) and `a` (agency) in both queries.
+ */
+function buildFilters(
+  q: string | undefined,
+  status: string,
+  kind: string = 'all',
+): { sql: string; params: Record<string, SqlParam> } {
   const where: string[] = ['1 = 1'];
   const params: Record<string, SqlParam> = {};
 
   if (q) {
+    // The request's own columns, plus the answers the requester typed (the
+    // TPC form's contact name, address and consultant live only there).
     where.push(
-      '(a.AgencyName LIKE @q OR t.RequestedBy LIKE @q OR t.InvoiceNum LIKE @q OR t.RequestEmail LIKE @q OR t.Description LIKE @q)',
+      `(a.AgencyName LIKE @q OR t.RequestedBy LIKE @q OR t.InvoiceNum LIKE @q
+        OR t.RequestEmail LIKE @q OR t.Description LIKE @q
+        OR EXISTS (SELECT 1 FROM core.FormAnswer fq
+                    WHERE fq.TrainingRequestID = t.TrainingRequestID
+                      AND fq.AnswerText LIKE @q))`,
     );
     params.q = { type: sql.NVarChar(260), value: `%${q}%` };
   }
   if (STATUS_FILTERS[status]) where.push(STATUS_FILTERS[status].replace(/^AND /, ''));
+  if (kind !== 'all') {
+    where.push(`${KIND_SUBQUERY} = @kind`);
+    params.kind = { type: sql.NVarChar(30), value: kind };
+  }
 
   return { sql: `WHERE ${where.join(' AND ')}`, params };
 }
@@ -115,6 +152,7 @@ function buildFilters(q: string | undefined, status: string): { sql: string; par
  *       - { in: query, name: q, schema: { type: string }, description: Agency, contact or invoice number }
  *       - { in: query, name: status, schema: { type: string, enum: [all, active, inactive, invoiced, uninvoiced] } }
  *       - { in: query, name: sort, schema: { type: string, enum: [recent, oldest, agency] } }
+ *       - { in: query, name: kind, schema: { type: string, enum: [all, trainingRequest, tpcRequest] }, description: Which form produced the request }
  *     responses:
  *       200:
  *         description: Paginated requests
@@ -142,9 +180,9 @@ trainingRequestsRouter.get('/', requireAuth, async (req, res, next) => {
       return;
     }
 
-    const { page, pageSize, q, status, sort } = parsed.data;
+    const { page, pageSize, q, status, sort, kind } = parsed.data;
 
-    const { sql: whereSql, params } = buildFilters(q, status);
+    const { sql: whereSql, params } = buildFilters(q, status, kind);
 
     const count = await query<{ n: number }>(
       `SELECT COUNT(*) AS n
@@ -155,21 +193,25 @@ trainingRequestsRouter.get('/', requireAuth, async (req, res, next) => {
     );
 
     // Counts for the status chips. Deliberately unfiltered by status so the
-    // chip totals describe the whole set, matching the search box.
+    // chip totals describe the whole set, matching the search box — but
+    // filtered by kind, so the TPC screen's chips count only TPC requests.
+    const { sql: countWhereSql, params: countParams } = buildFilters(q, 'all', kind);
     const counts = await query<{
       all: number;
       active: number;
       invoiced: number;
       uninvoiced: number;
     }>(
+      // SUM over zero rows is NULL, not 0 — which is exactly the state a new
+      // screen starts in. Coalesce so the chips always get a number.
       `SELECT COUNT(*) AS [all],
-              SUM(CASE WHEN t.IsActive = 1 THEN 1 ELSE 0 END) AS active,
-              SUM(CASE WHEN t.InvoiceNum IS NOT NULL THEN 1 ELSE 0 END) AS invoiced,
-              SUM(CASE WHEN t.InvoiceNum IS NULL THEN 1 ELSE 0 END) AS uninvoiced
+              ISNULL(SUM(CASE WHEN t.IsActive = 1 THEN 1 ELSE 0 END), 0) AS active,
+              ISNULL(SUM(CASE WHEN t.InvoiceNum IS NOT NULL THEN 1 ELSE 0 END), 0) AS invoiced,
+              ISNULL(SUM(CASE WHEN t.InvoiceNum IS NULL THEN 1 ELSE 0 END), 0) AS uninvoiced
          FROM core.TrainingRequest t
          LEFT JOIN core.Agency a ON a.AgencyID = t.AgencyID
-        WHERE ${q ? '(a.AgencyName LIKE @q OR t.RequestedBy LIKE @q OR t.InvoiceNum LIKE @q OR t.RequestEmail LIKE @q OR t.Description LIKE @q)' : '1 = 1'}`,
-      q ? { q: { type: sql.NVarChar(260), value: `%${q}%` } } : {},
+        ${countWhereSql}`,
+      countParams,
     );
 
     const rows = await query(
@@ -178,6 +220,7 @@ trainingRequestsRouter.get('/', requireAuth, async (req, res, next) => {
               t.Description,
               t.ParticipantCount, t.InvoiceNum, t.InvoiceDate, t.DueDate,
               t.AmtDue, t.IsActive,
+              ${KIND_SUBQUERY} AS Kind,
               (SELECT COUNT(*) FROM core.TrainingRequestQuote qq
                 WHERE qq.TrainingRequestID = t.TrainingRequestID) AS QuoteCount,
               (SELECT COUNT(*) FROM core.TrainingRequestScheduled ss
@@ -218,6 +261,7 @@ const calendarQuery = z
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
     q: z.string().trim().optional(),
     status: z.enum(['all', 'active', 'inactive', 'invoiced', 'uninvoiced']).default('all'),
+    kind: kindQuery,
   })
   .refine((v) => v.from <= v.to, { message: '`from` must not be after `to`', path: ['from'] })
   .refine(
@@ -241,6 +285,7 @@ const calendarQuery = z
  *       - { in: query, name: to, required: true, schema: { type: string, format: date } }
  *       - { in: query, name: q, schema: { type: string } }
  *       - { in: query, name: status, schema: { type: string, enum: [all, active, inactive, invoiced, uninvoiced] } }
+ *       - { in: query, name: kind, schema: { type: string, enum: [all, trainingRequest, tpcRequest] } }
  *     responses:
  *       200:
  *         description: Calendar entries plus the count of undated requests
@@ -266,8 +311,8 @@ trainingRequestsRouter.get('/calendar', requireAuth, async (req, res, next) => {
       return;
     }
 
-    const { from, to, q, status } = parsed.data;
-    const { sql: whereSql, params } = buildFilters(q, status);
+    const { from, to, q, status, kind } = parsed.data;
+    const { sql: whereSql, params } = buildFilters(q, status, kind);
 
     const rows = await query<{
       TrainingRequestID: number;
@@ -353,7 +398,8 @@ trainingRequestsRouter.get('/:id', requireAuth, async (req, res, next) => {
     }
 
     const head = await query(
-      `SELECT t.*, a.AgencyName, a.AgencyShortName, a.AgencyPhone
+      `SELECT t.*, a.AgencyName, a.AgencyShortName, a.AgencyPhone,
+              ${KIND_SUBQUERY} AS Kind
          FROM core.TrainingRequest t
          LEFT JOIN core.Agency a ON a.AgencyID = t.AgencyID
         WHERE t.TrainingRequestID = @id`,

@@ -655,6 +655,11 @@ export interface TrainingRequestRow {
   QuoteCount: number;
   ScheduledCount: number;
   ContactCount: number;
+  /**
+   * Which form produced this request. Null for rows entered by hand or
+   * imported from Access, which belong to neither screen.
+   */
+  Kind: StoredRequestKind | null;
 }
 
 export interface TrainingRequestListResponse {
@@ -746,6 +751,8 @@ export interface TrainingRequestDetail {
   DueDate: string | null;
   AmtDue: number | null;
   IsActive: boolean;
+  /** Which form produced this request; null for hand-entered or imported rows. */
+  Kind: StoredRequestKind | null;
   quotes: TrainingRequestQuote[];
   contacts: TrainingRequestContact[];
   scheduled: TrainingRequestScheduled[];
@@ -1129,10 +1136,11 @@ export interface PublicSessionOption {
 }
 
 export interface PublicLinkState {  state: PublicLinkStatus;  /**
-   * Where a submission goes. `trainingRequest` means the link is a standalone
-   * form with no workshop, so the page renders the form alone.
+ * Where a submission goes. `trainingRequest` and `tpcRequest` mean the link
+ * is a standalone form with no workshop, so the page renders the form alone;
+ * both store their answers in core.TrainingRequest.
    */
-  kind: 'registration' | 'trainingRequest';
+kind: 'registration' | 'trainingRequest' | 'tpcRequest';
   /** Seats left, from the live roster. Null when the workshop is uncapped. */
   seatsRemaining: number | null;
   /**
@@ -1797,7 +1805,18 @@ export interface FormTemplateSummary {
  * core.TrainingRequest, so the submission appears on the Training requests
  * screen instead of the registrations list.
  */
-export type FormTemplateKind = 'registration' | 'trainingRequest' | 'evaluation';
+export type FormTemplateKind =
+  | 'registration'
+  | 'trainingRequest'
+  | 'tpcRequest'
+  | 'evaluation';
+
+/**
+ * The kinds whose submissions are stored in core.TrainingRequest, and so
+ * appear on one of the request screens. `trainingRequest` and `tpcRequest`
+ * share the table but are listed separately.
+ */
+export type StoredRequestKind = 'trainingRequest' | 'tpcRequest';
 
 /** One registration's custom answers. */
 export interface FormAnswerGroup {

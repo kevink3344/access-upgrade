@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "seed": "tsx src/auth/seed-super-admin.ts"
+    "seed": "tsx src/auth/seed-super-admin.ts",
+    "seed:tpc": "tsx src/seed-tpc-samples.ts"
   },
   "dependencies": {
     "@pe/shared": "*",

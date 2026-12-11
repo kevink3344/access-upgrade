@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   FormFieldType,
@@ -114,6 +114,45 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
   )?.name;
   const templateKind =
     templates.data?.data.find((t) => t.formTemplateId === formTemplateId)?.kind ?? 'registration';
+
+  /**
+   * The form's title is a property of the template, not of a version, so
+   * renaming it does not create a new version and never changes what a shared
+   * link asks. It is edited in place in the page header.
+   */
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const titleInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingTitle) titleInput.current?.select();
+  }, [editingTitle]);
+
+  const rename = useMutation({
+    mutationFn: (name: string) => api.forms.update(formTemplateId, { name }),
+    onSuccess: () => {
+      setEditingTitle(false);
+      setError(null);
+      qc.invalidateQueries({ queryKey: ['forms'] });
+    },
+    // Stay in edit mode so the typed title is not lost with the error.
+    onError: (e: Error) => setError(e.message),
+  });
+
+  function beginRename() {
+    if (!canEdit || !templateName) return;
+    setTitleDraft(templateName);
+    setEditingTitle(true);
+  }
+
+  function commitRename() {
+    const next = titleDraft.trim();
+    if (!next || next === templateName) {
+      setEditingTitle(false);
+      return;
+    }
+    rename.mutate(next);
+  }
 
   // Edit the newest version — usually the published one, or a draft if one
   // is already in progress.
@@ -311,7 +350,46 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
           <button type="button" className="linklike" onClick={onBack} style={{ fontSize: 12.5 }}>
             ← All forms
           </button>
-          <h2 style={{ marginTop: 4 }}>{templateName ?? 'Form editor'}</h2>
+          {editingTitle ? (
+            <input
+              ref={titleInput}
+              className="input form-title-input"
+              aria-label="Form title"
+              value={titleDraft}
+              maxLength={100}
+              disabled={rename.isPending}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setEditingTitle(false);
+                }
+              }}
+            />
+          ) : (
+            <h2 style={{ marginTop: 4 }}>
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="form-title-edit"
+                  onClick={beginRename}
+                  title="Rename this form"
+                >
+                  {templateName ?? 'Form editor'}
+                  <span className="form-title-edit-icon" aria-hidden="true">
+                    ✎
+                  </span>
+                  <span className="visually-hidden">— click to rename</span>
+                </button>
+              ) : (
+                (templateName ?? 'Form editor')
+              )}
+            </h2>
+          )}
           <p>
             {currentVersion
               ? `Version ${currentVersion.versionNumber}${currentVersion.publishedAt ? ' · published' : ' · draft'}`
@@ -515,7 +593,7 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
                     id="q-label"
                     className="input"
                     value={active.label}
-                    maxLength={200}
+                    maxLength={500}
                     disabled={!canEdit}
                     onChange={(e) => patch(selected!, { label: e.target.value })}
                   />
@@ -543,7 +621,7 @@ export function FormTemplateEditor({ formTemplateId, canEdit, canPublish, onBack
                     id="q-ph"
                     className="input"
                     value={active.placeholder ?? ''}
-                    maxLength={100}
+                    maxLength={500}
                     disabled={!canEdit || CHOICE_TYPES.includes(active.fieldType)}
                     placeholder="Grey hint inside the empty input"
                     onChange={(e) => patch(selected!, { placeholder: e.target.value || null })}

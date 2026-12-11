@@ -131,11 +131,14 @@ export function FormsPage() {
               >
                 <option value="registration">Workshop registration</option>
                 <option value="trainingRequest">Training request</option>
+                <option value="tpcRequest">Teacher Parent Consultant Form</option>
               </select>
               <span className="field-hint">
                 {newKind === 'trainingRequest'
                   ? 'Submissions appear on the Training requests screen.'
-                  : 'Submissions create a participant and a registration.'}
+                  : newKind === 'tpcRequest'
+                    ? 'Submissions appear on the TPC Form screen.'
+                    : 'Submissions create a participant and a registration.'}
               </span>
             </div>
             <div className="row-actions">

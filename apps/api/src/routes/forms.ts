@@ -39,23 +39,26 @@ const questionSchema = z.object({
     // Built-in keys are camelCase (firstName); custom keys are snake_case.
     // Both are allowed, but no spaces or punctuation.
     .regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Use letters, digits and underscores'),
-  label: z.string().min(1, 'A label is required').max(200),
+  // 500, not 200: the TPC form's questions are fixed wording running to
+  // several sentences, and the column is NVARCHAR(500) (migration 040).
+  label: z.string().min(1, 'A label is required').max(500),
   /**
    * Rich text: a small subset of HTML from the Form Designer's editor.
    * 4000 characters of markup is roughly 800 visible characters — a long
    * bulleted list — and is sanitised again when the public page renders it.
    */
   helpText: z.string().max(4000).nullable().optional(),
-  placeholder: z.string().max(100).nullable().optional(),
+  placeholder: z.string().max(500).nullable().optional(),
   fieldType: z.enum(['text', 'longtext', 'number', 'select', 'radio', 'checkbox', 'agency', 'session']),
   isRequired: z.boolean(),
-  options: z.array(z.string().min(1).max(100)).default([]),
+  // A TPC option is a full sentence (the CEU agreement is 300 characters).
+  options: z.array(z.string().min(1).max(500)).default([]),
   maxLength: z.number().int().positive().nullable().optional(),
   mapsToColumn: z.string().max(50).nullable().optional(),
   isBuiltIn: z.boolean().default(false),
   /** Question key whose answer gates this one. Null = always shown. */
   branchOnQuestionKey: z.string().max(50).nullable().optional(),
-  branchOptionValue: z.string().max(100).nullable().optional(),
+  branchOptionValue: z.string().max(500).nullable().optional(),
   /** Temporary page key from the editor; resolved to a FormPageID on save. */
   pageKey: z.string().max(50).nullable().optional(),
 });
@@ -104,7 +107,7 @@ formsRouter.post('/', requireAuth, requireRole(...EDIT_ROLES), async (req, res, 
       .object({
         name: z.string().min(1, 'A name is required').max(100),
         description: z.string().max(500).nullable().optional(),
-        kind: z.enum(['registration', 'trainingRequest']).default('registration'),
+        kind: z.enum(['registration', 'trainingRequest', 'tpcRequest']).default('registration'),
       })
       .safeParse(req.body);
 

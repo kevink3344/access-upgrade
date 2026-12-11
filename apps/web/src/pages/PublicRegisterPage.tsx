@@ -27,6 +27,15 @@ const schema = z.object({
 
 const ROLES = ['Educator', 'Parent/caregiver'] as const;
 
+/**
+ * A form whose answers are stored in core.TrainingRequest: the training
+ * request and the Teacher Parent Consultant request. Both render as a
+ * standalone form with no workshop and no registration fields.
+ */
+function isStoredRequest(kind: PublicLinkState['kind'] | undefined): boolean {
+  return kind === 'trainingRequest' || kind === 'tpcRequest';
+}
+
 /** Visible required marker. The asterisk is hidden from screen readers,
  *  which get the requirement from the input's `required` attribute. */
 function Req() {
@@ -751,11 +760,14 @@ export function PublicRegisterPage({
   if (state === 'full' || done) {
     // A standalone form has no seats, so a successful submission is the only
     // thing that reaches here.
-    if (done && link.kind === 'trainingRequest') {
+    if (done && isStoredRequest(link.kind)) {
+      const tpc = link.kind === 'tpcRequest';
       return (
-        <PublicChrome title="Project Enlightenment - Training Request">
+        <PublicChrome
+          title={`Project Enlightenment - ${tpc ? 'Teacher Parent Consultant Request' : 'Training Request'}`}
+        >
           <div className="public-card public-terminal">
-            <PublicBrand subtitle="Training Request" />
+            <PublicBrand subtitle={tpc ? 'Teacher Parent Consultant Request' : 'Training Request'} />
             <div className="icon-wrap" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 6 9 17l-5-5" />
@@ -763,8 +775,8 @@ export function PublicRegisterPage({
             </div>
             <h1>Request received</h1>
             <p>
-              Thank you. Your training request has been submitted and Project
-              Enlightenment will be in touch.
+              Thank you. Your {tpc ? 'Teacher Parent Consultant request' : 'training request'} has
+              been submitted and Project Enlightenment will be in touch.
             </p>
           </div>
         </PublicChrome>
@@ -812,14 +824,17 @@ export function PublicRegisterPage({
   const w = link.workshop;
   const seats = link.seatsRemaining;
 
-  // A standalone form (a training request) has no workshop to describe, so it
-  // renders only its own questions.
-  if (link.kind === 'trainingRequest') {
+  // A standalone form (a training request or TPC request) has no workshop to
+  // describe, so it renders only its own questions.
+  if (isStoredRequest(link.kind)) {
+    const tpc = link.kind === 'tpcRequest';
     return (
-      <PublicChrome title="Project Enlightenment - Training Request">
+      <PublicChrome
+        title={`Project Enlightenment - ${tpc ? 'Teacher Parent Consultant Request' : 'Training Request'}`}
+      >
         <div className="public-card">
           <PublicBrand
-            subtitle="Training Request"
+            subtitle={tpc ? 'Teacher Parent Consultant Request' : 'Training Request'}
             imageUrl={link.headerImageUrl}
             altText={link.headerAltText}
             authed={readOnly}
@@ -829,9 +844,11 @@ export function PublicRegisterPage({
               is the only thing naming the form, so it stays. */}
           {!link.headerImageUrl && (
             <>
-              <h1>Training request</h1>
+              <h1>{tpc ? 'Teacher Parent Consultant request' : 'Training request'}</h1>
               <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13.5 }}>
-                Tell us what training you would like Project Enlightenment to deliver.
+                {tpc
+                  ? 'Ask your Project Enlightenment Teacher Parent Consultant for a Universals training or a Facilitated Discussion.'
+                  : 'Tell us what training you would like Project Enlightenment to deliver.'}
               </p>
             </>
           )}
