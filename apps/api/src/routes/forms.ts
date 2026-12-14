@@ -23,7 +23,7 @@ import {
   saveDraft,
   updateTemplate,
 } from '../services/forms.js';
-import { isHelpHtmlEmpty, sanitizeHelpHtml } from '@pe/shared';
+import { isHelpHtmlEmpty, sanitizeHelpHtml } from '../services/help-text.js';
 
 export const formsRouter = Router();
 

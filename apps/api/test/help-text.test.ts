@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { helpHtmlToText, isHelpHtmlEmpty, sanitizeHelpHtml } from '@pe/shared';
+import * as serverHelpText from '../src/services/help-text.js';
 
 /**
  * Help text is staff-supplied markup rendered on a public page, so the
@@ -76,5 +77,34 @@ describe('helpHtmlToText', () => {
   it('reports markup with no readable text as empty', () => {
     expect(isHelpHtmlEmpty('<p></p>')).toBe(true);
     expect(isHelpHtmlEmpty('<p>x</p>')).toBe(false);
+  });
+});
+
+/**
+ * The API runs compiled JavaScript with no workspace packages installed, so
+ * it carries its own copy of the sanitiser. These cases pin the two copies
+ * together: if the shared rules change and the server copy is not updated,
+ * the API would accept markup the public page rejects.
+ */
+describe('server help-text copy', () => {
+  const samples: Array<string | null | undefined> = [
+    null,
+    undefined,
+    '',
+    '<p><b>Bold</b> <i>italic</i> <u>under</u></p><ul><li>one</li></ul>',
+    'before<script>alert(1)</script>after',
+    '<b onclick="alert(1)">x</b>',
+    '<a href="javascript:alert(1)">x</a>',
+    '<a href="https://example.test/a?b=1">x</a>',
+    '5 < 6 &amp; 7',
+    'line one\nline two',
+  ];
+
+  it('sanitises identically to the shared module', () => {
+    for (const sample of samples) {
+      expect(serverHelpText.sanitizeHelpHtml(sample)).toBe(sanitizeHelpHtml(sample));
+      expect(serverHelpText.helpHtmlToText(sample)).toBe(helpHtmlToText(sample));
+      expect(serverHelpText.isHelpHtmlEmpty(sample)).toBe(isHelpHtmlEmpty(sample));
+    }
   });
 });
