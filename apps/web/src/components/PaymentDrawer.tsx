@@ -78,6 +78,7 @@ export function PaymentDrawer({
   const [form, setForm] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'registration' | 'payment'>('registration');
 
   const { data: methods } = useQuery({
     queryKey: ['lookup', 'payment-methods'],
@@ -165,29 +166,44 @@ export function PaymentDrawer({
           <button type="button" className="drawer-close" onClick={onClose} aria-label="Close">×</button>
         </header>
 
+        <div className="drawer-tabs" role="tablist" aria-label="Payment record sections">
+          <button
+            type="button"
+            role="tab"
+            id="tab-registration"
+            className="drawer-tab"
+            aria-selected={tab === 'registration'}
+            aria-controls="panel-registration"
+            onClick={() => setTab('registration')}
+          >
+            Registration
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-payment"
+            className="drawer-tab"
+            aria-selected={tab === 'payment'}
+            aria-controls="panel-payment"
+            onClick={() => setTab('payment')}
+          >
+            Payment
+          </button>
+        </div>
+
         {isLoading ? (
           <div className="drawer-body">
             {[0, 1, 2].map((i) => (
               <div key={i} className="skeleton" style={{ height: 44, marginBottom: 12 }} />
             ))}
           </div>
-        ) : (
-          <form
+        ) : tab === 'registration' ? (
+          <div
             className="drawer-body"
-            onSubmit={(e: FormEvent) => {
-              e.preventDefault();
-              setFormError(null);
-              save.mutate();
-            }}
-            noValidate
+            role="tabpanel"
+            id="panel-registration"
+            aria-labelledby="tab-registration"
           >
-            {formError && (
-              <div className="alert alert-error" role="alert">
-                <IconAlert width={18} height={18} />
-                <span>{formError}</span>
-              </div>
-            )}
-
             {existing && (
               <fieldset className="fieldset">
                 <legend>Registration</legend>
@@ -221,6 +237,78 @@ export function PaymentDrawer({
                   )}
                 </dl>
               </fieldset>
+            )}
+
+            {existing?.PaymentID && (
+              <fieldset className="fieldset">
+                <legend>Linked payment record</legend>
+                <dl className="detail-list">
+                  <div>
+                    <dt>Payment ID</dt>
+                    <dd>{existing.PaymentID}</dd>
+                  </div>
+                  <div>
+                    <dt>Record total</dt>
+                    <dd>{money(existing.PaymentRecordTotal)}</dd>
+                  </div>
+                  <div>
+                    <dt>Payee</dt>
+                    <dd>{existing.Payee ?? '—'}</dd>
+                  </div>
+                  {existing.ScoImportID !== null && (
+                    <div>
+                      <dt>Source</dt>
+                      <dd>
+                        School Cash matching
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          {existing.ScoFileName ?? 'Upload'} · row {existing.ScoRowNumber ?? '—'}
+                          {existing.ScoUploadedAt
+                            ? ` · uploaded ${fmtWhen(existing.ScoUploadedAt)}`
+                            : ''}
+                        </div>
+                        <div className="row-actions" style={{ marginTop: 6 }}>
+                          <a
+                            className="link-button"
+                            href={`/school-cash?import=${existing.ScoImportID}&row=${existing.ScoRowID}`}
+                          >
+                            Open in School Cash matching →
+                          </a>
+                        </div>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                <p className="field-hint">
+                  This registration points at a shared payment record. The record total covers
+                  every registration on it, so it may differ from the amount on the Payment tab.
+                </p>
+              </fieldset>
+            )}
+
+            <div className="drawer-actions">
+              <button type="button" className="btn btn-ghost" onClick={onClose}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            className="drawer-body"
+            role="tabpanel"
+            id="panel-payment"
+            aria-labelledby="tab-payment"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              setFormError(null);
+              save.mutate();
+            }}
+            noValidate
+          >
+            {formError && (
+              <div className="alert alert-error" role="alert">
+                <IconAlert width={18} height={18} />
+                <span>{formError}</span>
+              </div>
             )}
 
             <fieldset className="fieldset">
@@ -290,52 +378,6 @@ export function PaymentDrawer({
                 {errors.checkNumber && <span className="error" role="alert">{errors.checkNumber}</span>}
               </div>
             </fieldset>
-
-            {existing?.PaymentID && (
-              <fieldset className="fieldset">
-                <legend>Linked payment record</legend>
-                <dl className="detail-list">
-                  <div>
-                    <dt>Payment ID</dt>
-                    <dd>{existing.PaymentID}</dd>
-                  </div>
-                  <div>
-                    <dt>Record total</dt>
-                    <dd>{money(existing.PaymentRecordTotal)}</dd>
-                  </div>
-                  <div>
-                    <dt>Payee</dt>
-                    <dd>{existing.Payee ?? '—'}</dd>
-                  </div>
-                  {existing.ScoImportID !== null && (
-                    <div>
-                      <dt>Source</dt>
-                      <dd>
-                        School Cash matching
-                        <div className="muted" style={{ fontSize: 12 }}>
-                          {existing.ScoFileName ?? 'Upload'} · row {existing.ScoRowNumber ?? '—'}
-                          {existing.ScoUploadedAt
-                            ? ` · uploaded ${fmtWhen(existing.ScoUploadedAt)}`
-                            : ''}
-                        </div>
-                        <div className="row-actions" style={{ marginTop: 6 }}>
-                          <a
-                            className="link-button"
-                            href={`/school-cash?import=${existing.ScoImportID}&row=${existing.ScoRowID}`}
-                          >
-                            Open in School Cash matching →
-                          </a>
-                        </div>
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-                <p className="field-hint">
-                  This registration points at a shared payment record. The record total covers
-                  every registration on it, so it may differ from the amount above.
-                </p>
-              </fieldset>
-            )}
 
             <div className="drawer-actions">
               <button type="button" className="btn btn-ghost" onClick={onClose}>

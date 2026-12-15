@@ -1854,7 +1854,7 @@ schoolCashRouter.post(
                     UpdatedAt = SYSUTCDATETIME()
               WHERE RegistrationID = @regId`,
             {
-              regId: { type: sql.Int, value: row.MatchedRegistrationID },
+              regId: { type: sql.Int, value: registrationId },
               amount: { type: sql.Decimal(19, 4), value: amount },
               paymentId: { type: sql.Int, value: paymentId },
               method: { type: sql.Int, value: methodId },
