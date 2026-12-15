@@ -2,7 +2,7 @@
 
 > **Status: implemented.** The form is a fourth `FormTemplateKind`
 > (`tpcRequest`) that stores its submissions in `core.TrainingRequest` — the
-> same table as a training request — and is listed on its own **TPC Form**
+> same table as a training request — and is listed on its own **TPC Universals**
 > screen. No new table was added. See "Implementation notes" at the end.
 
 ## Overview

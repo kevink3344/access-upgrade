@@ -1515,7 +1515,7 @@ CREATE TABLE core.FormQuestion (
         CONSTRAINT FK_FormQuestion_Version REFERENCES core.FormTemplateVersion(FormTemplateVersionID),
     SortOrder             INT           NOT NULL,
     QuestionKey           NVARCHAR(50)  NOT NULL,
-    -- 500: the TPC form's questions are fixed wording running to several
+    -- 500: the TPC Universals's questions are fixed wording running to several
     -- sentences (migration 040).
     Label                 NVARCHAR(500) NOT NULL,
     HelpText              NVARCHAR(MAX) NULL,   -- rich text; see migration 034

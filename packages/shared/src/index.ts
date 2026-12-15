@@ -762,13 +762,43 @@ export interface TrainingRequestDetail {
    * the page they saw. Empty for requests made before answers were recorded.
    */
   formAnswers: TrainingRequestFormAnswerGroup[];
+  /**
+   * The questions of the training-request form in use, so the drawer can edit
+   * the answers on the Form answers tab. Empty when no such form exists.
+   */
+  formQuestions: TrainingRequestFormQuestion[];
 }
 
 /** One page of a submitted training-request form, with its answers. */
 export interface TrainingRequestFormAnswerGroup {
   /** The page title the requester saw. Null when the form had no pages. */
   title: string | null;
-  answers: { label: string; value: string }[];
+  answers: TrainingRequestFormAnswer[];
+}
+
+/** One answer on a training request, as the drawer reads and edits it. */
+export interface TrainingRequestFormAnswer {
+  questionKey: string;
+  fieldType: string;
+  label: string;
+  value: string;
+  raw: string | null;
+  agencyId: number | null;
+}
+
+/** One question of the training-request form, for the editable answers tab. */
+export interface TrainingRequestFormQuestion {
+  questionKey: string;
+  label: string;
+  helpText: string | null;
+  placeholder: string | null;
+  fieldType: string;
+  isRequired: boolean;
+  options: string[];
+  maxLength: number | null;
+  pageTitle: string | null;
+  branchOnQuestionKey: string | null;
+  branchOptionValue: string | null;
 }
 
 /** Writable fields â€” camelCase, matches the API contract. */

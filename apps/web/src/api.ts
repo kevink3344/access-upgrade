@@ -639,7 +639,7 @@ export const api = {
         q?: string;
         status?: 'all' | 'active' | 'inactive' | 'invoiced' | 'uninvoiced';
         sort?: 'recent' | 'oldest' | 'agency';
-        /** Which screen: the Training requests list or the TPC Form list. */
+        /** Which screen: the Training requests list or the TPC Universals list. */
         kind?: 'all' | 'trainingRequest' | 'tpcRequest';
       } = {},
     ) => {
@@ -686,6 +686,29 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       }),
+    trainingRequestQuestions: () =>
+      request<import('@pe/shared').TrainingRequestFormQuestion[]>('/api/forms/training-request/questions'),
+    saveAnswers: (id: number, answers: Record<string, string | string[] | null>) =>
+      request<void>(`/api/training-requests/${id}/answers`, {
+        method: 'PATCH',
+        body: JSON.stringify({ answers }),
+      }),
+    importPreview: (link: string) =>
+      request<{
+        headers: string[];
+        rows: string[][];
+        totalRows: number;
+        mapping: Record<string, number>;
+        fields: { key: string; label: string }[];
+      }>('/api/training-requests/import/preview', {
+        method: 'POST',
+        body: JSON.stringify({ link }),
+      }),
+    importCommit: (body: { rows: (string | null)[][]; mapping: Record<string, number | null> }) =>
+      request<{ imported: number; skipped: { index: number; error: string }[]; unknownAgencies: string[] }>(
+        '/api/training-requests/import',
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
   },
 
   creditSlips: {

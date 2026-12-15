@@ -1,6 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { StoredRequestKind, TrainingRequestWrite } from '@pe/shared';
+import type {
+  StoredRequestKind,
+  TrainingRequestFormAnswer,
+  TrainingRequestFormQuestion,
+  TrainingRequestWrite,
+} from '@pe/shared';
 import { api, HttpError } from '../api';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useResizableDrawer } from '../hooks/useResizableDrawer';
@@ -28,6 +33,104 @@ function dateInput(iso: string | null | undefined): string {
 }
 
 type Errors = Record<string, string>;
+
+/**
+ * The built-in question set for a training request, used when no
+ * training-request form template exists to read the questions from. Mirrors
+ * `trainingRequestQuestions()` on the API.
+ */
+const FALLBACK_QUESTIONS: TrainingRequestFormQuestion[] = [
+  {
+    questionKey: 'agency',
+    label: 'School or agency',
+    helpText: null,
+    placeholder: null,
+    fieldType: 'agency',
+    isRequired: true,
+    options: [],
+    maxLength: null,
+    pageTitle: null,
+    branchOnQuestionKey: null,
+    branchOptionValue: null,
+  },
+  {
+    questionKey: 'requestDescription',
+    label: 'Request description',
+    helpText: 'What training would you like us to deliver?',
+    placeholder: null,
+    fieldType: 'longtext',
+    isRequired: true,
+    options: [],
+    maxLength: null,
+    pageTitle: null,
+    branchOnQuestionKey: null,
+    branchOptionValue: null,
+  },
+  {
+    questionKey: 'requestedBy',
+    label: 'Requested by',
+    helpText: null,
+    placeholder: null,
+    fieldType: 'text',
+    isRequired: true,
+    options: [],
+    maxLength: 100,
+    pageTitle: null,
+    branchOnQuestionKey: null,
+    branchOptionValue: null,
+  },
+  {
+    questionKey: 'requestedByEmail',
+    label: 'Requested by email',
+    helpText: null,
+    placeholder: null,
+    fieldType: 'text',
+    isRequired: true,
+    options: [],
+    maxLength: 100,
+    pageTitle: null,
+    branchOnQuestionKey: null,
+    branchOptionValue: null,
+  },
+  {
+    questionKey: 'requestPhone',
+    label: 'Phone',
+    helpText: null,
+    placeholder: null,
+    fieldType: 'text',
+    isRequired: false,
+    options: [],
+    maxLength: 14,
+    pageTitle: null,
+    branchOnQuestionKey: null,
+    branchOptionValue: null,
+  },
+];
+
+/** A question's answer as the editor holds it: text, a checkbox list, or unset. */
+type AnswerValue = string | string[];
+
+function initialAnswer(a: TrainingRequestFormAnswer | undefined): AnswerValue {
+  if (!a) return '';
+  if (a.fieldType === 'checkbox' && a.raw) {
+    try {
+      const parsed = JSON.parse(a.raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      /* fall through to the readable text */
+    }
+  }
+  if (a.fieldType === 'agency') return a.agencyId !== null ? String(a.agencyId) : '';
+  return a.raw ?? a.value ?? '';
+}
+
+/** Whether a question should show, following the same branch rule as the public form. */
+function showsQuestion(q: TrainingRequestFormQuestion, answers: Record<string, AnswerValue>): boolean {
+  if (!q.branchOnQuestionKey) return true;
+  const gate = answers[q.branchOnQuestionKey];
+  if (Array.isArray(gate)) return gate.includes(q.branchOptionValue ?? '');
+  return gate === q.branchOptionValue;
+}
 
 /**
  * One training request.
@@ -73,6 +176,9 @@ export function TrainingRequestDrawer({
   const [contactDate, setContactDate] = useState('');
   const [contactNote, setContactNote] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** Form answers, keyed by question key, for the editable Form answers tab. */
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
+  const [answersError, setAnswersError] = useState<string | null>(null);
   /** Which tab is showing. Only meaningful when editing an existing request. */
   const [tab, setTab] = useState<
     'request' | 'financials' | 'scheduled' | 'contacts' | 'form'
@@ -83,6 +189,25 @@ export function TrainingRequestDrawer({
     queryFn: () => api.trainingRequests.get(trainingRequestId!),
     enabled: isEdit,
   });
+
+  // When adding a training request, pull the training-request form's
+  // questions so the staff member can fill in the form fields that are not
+  // columns on the request itself (they are stored as FormAnswer rows).
+  const { data: createFormQuestions } = useQuery({
+    queryKey: ['training-request-form-questions'],
+    queryFn: () => api.trainingRequests.trainingRequestQuestions(),
+    enabled: !isEdit && !isTpc,
+    staleTime: 5 * 60_000,
+  });
+
+  const createQuestions = createFormQuestions?.length ? createFormQuestions : FALLBACK_QUESTIONS;
+
+  useEffect(() => {
+    if (isEdit) return;
+    const seeded: Record<string, AnswerValue> = {};
+    for (const q of createQuestions) seeded[q.questionKey] = '';
+    setAnswers(seeded);
+  }, [isEdit, createQuestions]);
 
   useEffect(() => {
     if (!existing) return;
@@ -101,6 +226,17 @@ export function TrainingRequestDrawer({
     });
     setAgency({ id: existing.AgencyID, label: existing.AgencyName ?? '' });
     setIsActive(existing.IsActive);
+
+    // Seed the Form answers editor from the saved answers, keyed by question.
+    const byKey = new Map<string, TrainingRequestFormAnswer>();
+    for (const group of existing.formAnswers) {
+      for (const a of group.answers) byKey.set(a.questionKey, a);
+    }
+    const seeded: Record<string, AnswerValue> = {};
+    for (const q of existing.formQuestions?.length ? existing.formQuestions : FALLBACK_QUESTIONS) {
+      seeded[q.questionKey] = initialAnswer(byKey.get(q.questionKey));
+    }
+    setAnswers(seeded);
   }, [existing]);
 
   function set(key: string, value: string) {
@@ -140,9 +276,21 @@ export function TrainingRequestDrawer({
         amtDue: num(form.amtDue),
         isActive,
       };
-      return isEdit
-        ? api.trainingRequests.update(trainingRequestId!, body)
-        : api.trainingRequests.create(body);
+      if (isEdit) return api.trainingRequests.update(trainingRequestId!, body);
+      const created = await api.trainingRequests.create(body);
+      // The extra form fields (everything not a column on the request) are
+      // stored as FormAnswer rows against the new request.
+      const extra: Record<string, string | string[] | null> = {};
+      for (const q of createQuestions) {
+        if (q.questionKey === 'agency' || q.questionKey === 'requestDescription') continue;
+        const v = answers[q.questionKey];
+        if (Array.isArray(v)) extra[q.questionKey] = v.length > 0 ? v : null;
+        else if (typeof v === 'string' && v.trim() !== '') extra[q.questionKey] = v;
+      }
+      if (Object.keys(extra).length > 0) {
+        await api.trainingRequests.saveAnswers(created.trainingRequestId, extra);
+      }
+      return created;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['training-requests'] });
@@ -150,6 +298,23 @@ export function TrainingRequestDrawer({
       if (!isEdit) onClose();
     },
     onError: (e: Error) => setFormError(e.message),
+  });
+
+  const saveAnswers = useMutation({
+    mutationFn: () => {
+      const payload: Record<string, string | string[] | null> = {};
+      for (const [key, value] of Object.entries(answers)) {
+        if (Array.isArray(value)) payload[key] = value.length > 0 ? value : null;
+        else payload[key] = value.trim() === '' ? null : value;
+      }
+      return api.trainingRequests.saveAnswers(trainingRequestId!, payload);
+    },
+    onSuccess: () => {
+      setAnswersError(null);
+      qc.invalidateQueries({ queryKey: ['training-request', trainingRequestId] });
+      qc.invalidateQueries({ queryKey: ['training-requests'] });
+    },
+    onError: (e: Error) => setAnswersError(e.message),
   });
 
   const remove = useMutation({
@@ -206,6 +371,14 @@ export function TrainingRequestDrawer({
 
     save.mutate();
   }
+
+  function setAnswer(key: string, value: AnswerValue) {
+    setAnswers((prev) => ({ ...prev, [key]: value }));
+  }
+
+  const formQuestions = existing?.formQuestions?.length
+    ? existing.formQuestions
+    : FALLBACK_QUESTIONS;
 
   const noun = isTpc ? 'TPC request' : 'training request';
   const title = isEdit
@@ -506,6 +679,44 @@ export function TrainingRequestDrawer({
               </div>
             </fieldset>
 
+            {!isEdit && !isTpc && (
+              <fieldset className="fieldset" disabled={!canEdit}>
+                <legend>Training request form</legend>
+                <p className="field-hint">
+                  The remaining fields from the public Training request form. They are saved
+                  as form answers on the request.
+                </p>
+                {createQuestions
+                  .filter((q) => showsQuestion(q, answers))
+                  .filter((q) => q.questionKey !== 'agency' && q.questionKey !== 'requestDescription')
+                  .map((q) => (
+                    <div className="field" key={q.questionKey}>
+                      <label htmlFor={`cf-${q.questionKey}`}>
+                        {q.label}
+                        {q.isRequired && <span aria-hidden="true"> *</span>}
+                      </label>
+                      <textarea
+                        id={`cf-${q.questionKey}`}
+                        rows={q.fieldType === 'longtext' ? 3 : 2}
+                        maxLength={q.maxLength ?? 2000}
+                        placeholder={q.placeholder ?? ''}
+                        value={
+                          Array.isArray(answers[q.questionKey])
+                            ? (answers[q.questionKey] as string[]).join(', ')
+                            : typeof answers[q.questionKey] === 'string'
+                              ? (answers[q.questionKey] as string)
+                              : ''
+                        }
+                        onChange={(e) => setAnswer(q.questionKey, e.target.value)}
+                      />
+                      {q.options.length > 0 && (
+                        <span className="field-hint">Options: {q.options.join(' | ')}</span>
+                      )}
+                    </div>
+                  ))}
+              </fieldset>
+            )}
+
             {canEdit && (
               <div className="drawer-actions">
                 {isEdit && canDelete && (
@@ -704,7 +915,6 @@ export function TrainingRequestDrawer({
             </div>
           </div>
         )}
-
         {isEdit && existing && tab === 'form' && (
           <div
             className="drawer-body"
@@ -712,28 +922,77 @@ export function TrainingRequestDrawer({
             id="panel-form"
             aria-labelledby="tab-form"
           >
-            {existing.formAnswers.length === 0 ? (
-              <p className="tab-empty">
-                No form answers recorded. Requests made before answers were saved, or
-                entered by hand on the Request tab, have none.
-              </p>
-            ) : (
-              existing.formAnswers.map((group, gi) => (
-                <div className="tab-section" key={group.title ?? `page-${gi}`}>
-                  <fieldset className="fieldset">
-                    <legend>{group.title ?? 'Your request'}</legend>
-                    <dl className="answer-list">
-                      {group.answers.map((a, ai) => (
-                        <div key={`${a.label}-${ai}`}>
-                          <dt>{a.label}</dt>
-                          <dd>{a.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </fieldset>
-                </div>
-              ))
+            {answersError && (
+              <div className="alert alert-error" role="alert">
+                <IconAlert width={18} height={18} />
+                <span>{answersError}</span>
+              </div>
             )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setAnswersError(null);
+                saveAnswers.mutate();
+              }}
+              noValidate
+            >
+              {formQuestions
+                .filter((q) => showsQuestion(q, answers))
+                .map((q) => (
+                  <div className="field" key={q.questionKey}>
+                    <label htmlFor={`fa-${q.questionKey}`}>{q.label}</label>
+                    <textarea
+                      id={`fa-${q.questionKey}`}
+                      rows={q.fieldType === 'longtext' ? 3 : 2}
+                      maxLength={q.maxLength ?? 2000}
+                      placeholder={q.placeholder ?? ''}
+                      disabled={!canEdit}
+                      value={
+                        Array.isArray(answers[q.questionKey])
+                          ? (answers[q.questionKey] as string[]).join(', ')
+                          : typeof answers[q.questionKey] === 'string'
+                            ? (answers[q.questionKey] as string)
+                            : ''
+                      }
+                      onChange={(e) => setAnswer(q.questionKey, e.target.value)}
+                    />
+                    {q.options.length > 0 && (
+                      <span className="field-hint">Options: {q.options.join(' | ')}</span>
+                    )}
+                  </div>
+                ))}
+
+              {canEdit && (
+                <div className="drawer-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      const byKey = new Map<string, TrainingRequestFormAnswer>();
+                      for (const group of existing.formAnswers) {
+                        for (const a of group.answers) byKey.set(a.questionKey, a);
+                      }
+                      const seeded: Record<string, AnswerValue> = {};
+                      for (const q of formQuestions) {
+                        seeded[q.questionKey] = initialAnswer(byKey.get(q.questionKey));
+                      }
+                      setAnswers(seeded);
+                      setAnswersError(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={saveAnswers.isPending}
+                  >
+                    {saveAnswers.isPending ? 'Saving…' : 'Save answers'}
+                  </button>
+                </div>
+              )}
+            </form>
           </div>
         )}
       </aside>

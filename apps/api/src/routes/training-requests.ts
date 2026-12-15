@@ -2,7 +2,23 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, sql, type SqlParam } from '../db.js';
 import { requireAuth, requireRole } from '../auth/middleware.js';
-import { answersForTrainingRequest } from '../services/forms.js';
+import {
+  answersForTrainingRequest,
+  saveTrainingRequestFormAnswers,
+  trainingRequestFormVersion,
+} from '../services/forms.js';
+import {
+  IMPORT_FIELDS,
+  IMPORT_FIELD_LABELS,
+  guessMapping,
+  isBlankRow,
+  mapRow,
+  parseCsv,
+  parseSheetLink,
+  sheetCsvUrl,
+  validateImportedRequest,
+  type ImportField,
+} from '../services/spreadsheet-import.js';
 
 /**
  * Training requests: an agency asking Project Enlightenment to deliver a
@@ -120,7 +136,7 @@ function buildFilters(
 
   if (q) {
     // The request's own columns, plus the answers the requester typed (the
-    // TPC form's contact name, address and consultant live only there).
+    // TPC Universals's contact name, address and consultant live only there).
     where.push(
       `(a.AgencyName LIKE @q OR t.RequestedBy LIKE @q OR t.InvoiceNum LIKE @q
         OR t.RequestEmail LIKE @q OR t.Description LIKE @q
@@ -373,6 +389,233 @@ trainingRequestsRouter.get('/calendar', requireAuth, async (req, res, next) => {
 });
 
 /**
+ * The questions of the training-request form in use, flattened for the
+ * drawer's editable Form answers tab. Empty when no such form exists, in
+ * which case the drawer falls back to the built-in question set.
+ */
+async function trainingRequestFormQuestions() {
+  const version = await trainingRequestFormVersion();
+  if (!version) return [];
+  const pageTitle = new Map(version.pages.map((p) => [p.formPageId, p.title]));
+  return version.questions.map((q) => ({
+    questionKey: q.questionKey,
+    label: q.label,
+    helpText: q.helpText,
+    placeholder: q.placeholder,
+    fieldType: q.fieldType,
+    isRequired: q.isRequired,
+    options: q.options,
+    maxLength: q.maxLength,
+    pageTitle: q.pageId ? (pageTitle.get(q.pageId) ?? null) : null,
+    branchOnQuestionKey: q.branchOnQuestionKey,
+    branchOptionValue: q.branchOptionValue,
+  }));
+}
+
+/**
+ * @openapi
+ * /api/training-requests/import/preview:
+ *   post:
+ *     tags: [Training requests]
+ *     summary: Preview a Google Sheet of training requests
+ *     description: >
+ *       Fetches the sheet as CSV, returns its headers and rows, and guesses a
+ *       column for each training request field. Nothing is written.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: Headers, rows and suggested mapping }
+ *       422: { description: Link could not be read or the sheet is not public }
+ */
+const importLinkSchema = z.object({ link: z.string().trim().min(1).max(2000) });
+
+/** Fetches the sheet as CSV, with a timeout so a slow Google cannot hang the request. */
+async function fetchSheetCsv(link: string): Promise<{ headers: string[]; rows: string[][] }> {
+  const parsed = parseSheetLink(link);
+  if (!parsed) {
+    throw Object.assign(new Error('That does not look like a Google Sheets link.'), { status: 422 });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch(sheetCsvUrl(parsed), { signal: controller.signal, redirect: 'follow' });
+  } catch {
+    throw Object.assign(new Error('Could not reach Google Sheets. Check the link and try again.'), {
+      status: 422,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const text = await res.text();
+  // Google answers a private sheet with an HTML sign-in page rather than a 4xx.
+  if (!res.ok || /^\s*<(!doctype|html)/i.test(text)) {
+    throw Object.assign(
+      new Error('The sheet is not shared publicly. Set link sharing to "Anyone with the link can view" and try again.'),
+      { status: 422 },
+    );
+  }
+
+  const table = parseCsv(text).filter((r) => !isBlankRow(r));
+  if (table.length === 0) {
+    throw Object.assign(new Error('The sheet is empty.'), { status: 422 });
+  }
+
+  return { headers: table[0]!, rows: table.slice(1) };
+}
+
+trainingRequestsRouter.post(
+  '/import/preview',
+  requireAuth,
+  requireRole(...EDIT_ROLES),
+  async (req, res, next) => {
+    try {
+      const parsed = importLinkSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(422).json({ error: 'validation_failed', message: 'Paste a spreadsheet link' });
+        return;
+      }
+
+      const { headers, rows } = await fetchSheetCsv(parsed.data.link);
+      const mapping = guessMapping(headers);
+
+      res.json({
+        headers,
+        rows: rows.slice(0, 500),
+        totalRows: rows.length,
+        mapping,
+        fields: IMPORT_FIELDS.map((f) => ({ key: f, label: IMPORT_FIELD_LABELS[f] })),
+      });
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status === 422) {
+        res.status(422).json({ error: 'validation_failed', message: (err as Error).message });
+        return;
+      }
+      next(err);
+    }
+  },
+);
+
+/**
+ * @openapi
+ * /api/training-requests/import:
+ *   post:
+ *     tags: [Training requests]
+ *     summary: Import training requests from mapped rows
+ *     description: >
+ *       Creates one core.TrainingRequest per row. Agency names are matched to
+ *       existing agencies (case-insensitive); a name with no match is reported
+ *       back rather than creating an agency.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: Imported count plus any skipped rows }
+ *       422: { description: Validation failed }
+ */
+const importCommitSchema = z.object({
+  /** Raw sheet rows and the column mapping staff confirmed in the preview. */
+  rows: z.array(z.array(z.string().nullable())).min(1).max(500),
+  mapping: z.record(z.string(), z.number().int().nonnegative().nullable()),
+});
+
+type ImportRowResult = { index: number; error: string };
+
+trainingRequestsRouter.post(
+  '/import',
+  requireAuth,
+  requireRole(...EDIT_ROLES),
+  async (req, res, next) => {
+    try {
+      const parsed = importCommitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(422).json({ error: 'validation_failed', message: 'No rows to import' });
+        return;
+      }
+
+      // Agency lookup once, case-insensitively, so a row's school name is
+      // matched without a query per row.
+      const agencies = await query<{ AgencyID: number; AgencyName: string | null }>(
+        'SELECT AgencyID, AgencyName FROM core.Agency',
+      );
+      const agencyByName = new Map<string, number>();
+      for (const a of agencies.recordset) {
+        if (a.AgencyName) agencyByName.set(a.AgencyName.trim().toLowerCase(), a.AgencyID);
+      }
+
+      let imported = 0;
+      const skipped: ImportRowResult[] = [];
+      const unknownAgencies = new Set<string>();
+
+      const mapping: Partial<Record<ImportField, number>> = {};
+      for (const field of IMPORT_FIELDS) {
+        const idx = parsed.data.mapping[field];
+        if (typeof idx === 'number' && idx >= 0) mapping[field] = idx;
+      }
+
+      for (let i = 0; i < parsed.data.rows.length; i++) {
+        const cells = parsed.data.rows[i]!.map((c) => c ?? '');
+        if (isBlankRow(cells)) continue;
+
+        const row = mapRow(cells, mapping);
+        const issues = validateImportedRequest(row);
+        if (issues.length > 0) {
+          skipped.push({ index: i, error: issues.map((x) => x.message).join('; ') });
+          continue;
+        }
+
+        let agencyId: number | null = null;
+        if (row.agencyName) {
+          agencyId = agencyByName.get(row.agencyName.toLowerCase()) ?? null;
+          if (agencyId === null) {
+            unknownAgencies.add(row.agencyName);
+            skipped.push({ index: i, error: `No agency named "${row.agencyName}"` });
+            continue;
+          }
+        }
+
+        const created = await query(
+          `INSERT INTO core.TrainingRequest
+             (TrainingRequestID, AgencyID, RequestDate, RequestedBy, RequestPhone,
+              RequestExt, RequestEmail, Description, ParticipantCount, InvoiceNum,
+              InvoiceDate, DueDate, AmtDue, IsActive)
+           OUTPUT INSERTED.TrainingRequestID
+           SELECT ISNULL(MAX(TrainingRequestID), 0) + 1,
+                  @agencyId, @requestDate, @requestedBy, @requestPhone, @requestExt,
+                  @requestEmail, @description, @participantCount, @invoiceNum,
+                  @invoiceDate, @dueDate, @amtDue, @isActive
+             FROM core.TrainingRequest WITH (UPDLOCK, HOLDLOCK)`,
+          {
+            agencyId: { type: sql.Int, value: agencyId },
+            requestDate: { type: sql.Date, value: row.requestDate },
+            requestedBy: { type: sql.NVarChar(100), value: row.requestedBy },
+            requestPhone: { type: sql.NVarChar(14), value: row.requestPhone },
+            requestExt: { type: sql.Int, value: row.requestExt },
+            requestEmail: { type: sql.NVarChar(100), value: row.requestEmail },
+            description: { type: sql.NVarChar(sql.MAX), value: row.description },
+            participantCount: { type: sql.NVarChar(255), value: row.participantCount },
+            invoiceNum: { type: sql.NVarChar(10), value: row.invoiceNum },
+            invoiceDate: { type: sql.Date, value: row.invoiceDate },
+            dueDate: { type: sql.Date, value: row.dueDate },
+            amtDue: { type: sql.Decimal(19, 4), value: row.amtDue },
+            isActive: { type: sql.Bit, value: row.isActive },
+          },
+        );
+        if (created.rowsAffected[0]) imported++;
+      }
+
+      res.json({
+        imported,
+        skipped,
+        unknownAgencies: [...unknownAgencies],
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
  * @openapi
  * /api/training-requests/{id}:
  *   get:
@@ -458,6 +701,7 @@ trainingRequestsRouter.get('/:id', requireAuth, async (req, res, next) => {
       payments: payments.recordset,
       /** The submitted form's answers, grouped by page. Empty for older requests. */
       formAnswers: await answersForTrainingRequest(id),
+      formQuestions: await trainingRequestFormQuestions(),
     });
   } catch (err) {
     next(err);
@@ -576,6 +820,66 @@ trainingRequestsRouter.patch(
         res.status(404).json({ error: 'not_found', message: 'Training request not found' });
         return;
       }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * @openapi
+ * /api/training-requests/{id}/answers:
+ *   patch:
+ *     tags: [Training requests]
+ *     summary: Save the Form answers on a training request
+ *     description: >
+ *       Writes the answers keyed by question key to core.FormAnswer. An empty
+ *       value removes that answer; questions not in the body are left alone.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *     responses:
+ *       204: { description: Saved }
+ *       404: { description: Not found }
+ *       422: { description: Validation failed }
+ */
+const answersPatchSchema = z.object({
+  answers: z.record(z.string(), z.union([z.string(), z.array(z.string()), z.null()])),
+});
+
+trainingRequestsRouter.patch(
+  '/:id/answers',
+  requireAuth,
+  requireRole(...EDIT_ROLES),
+  async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const parsed = answersPatchSchema.safeParse(req.body);
+
+      if (!Number.isInteger(id)) {
+        res.status(400).json({ error: 'bad_request', message: 'Invalid id' });
+        return;
+      }
+      if (!parsed.success) {
+        res.status(422).json({
+          error: 'validation_failed',
+          message: 'Invalid form answers',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+        });
+        return;
+      }
+
+      const exists = await query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM core.TrainingRequest WHERE TrainingRequestID = @id',
+        { id: { type: sql.Int, value: id } },
+      );
+      if ((exists.recordset[0]?.n ?? 0) === 0) {
+        res.status(404).json({ error: 'not_found', message: 'Training request not found' });
+        return;
+      }
+
+      await saveTrainingRequestFormAnswers(id, parsed.data.answers);
       res.status(204).end();
     } catch (err) {
       next(err);

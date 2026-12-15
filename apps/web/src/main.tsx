@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, lazy, Suspense } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -119,7 +119,7 @@ const ROUTES: Record<string, string> = {
   '/credit-slips': 'Credit slips',
   '/school-cash': 'School Cash matching',
   '/training-requests': 'Training requests',
-  '/tpc-requests': 'TPC Form',
+  '/tpc-requests': 'TPC Universals',
   '/evaluations': 'Evaluations',
   '/folders': 'Folder builder',
   '/reports': 'Reports hub',

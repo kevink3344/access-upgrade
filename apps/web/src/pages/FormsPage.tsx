@@ -137,7 +137,7 @@ export function FormsPage() {
                 {newKind === 'trainingRequest'
                   ? 'Submissions appear on the Training requests screen.'
                   : newKind === 'tpcRequest'
-                    ? 'Submissions appear on the TPC Form screen.'
+                    ? 'Submissions appear on the TPC Universals screen.'
                     : 'Submissions create a participant and a registration.'}
               </span>
             </div>

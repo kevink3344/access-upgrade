@@ -1,7 +1,7 @@
 -- =====================================================================
 --  039 - Form Designer: Teacher Parent Consultant form kind
 --
---  The TPC form stores its submissions in core.TrainingRequest, exactly as
+--  The TPC Universals stores its submissions in core.TrainingRequest, exactly as
 --  the training request form does (migration 023/030), but it is listed on
 --  its own screen. core.FormTemplate.Kind is what tells the two apart, so it
 --  gains a third value: 'tpcRequest'.

@@ -520,7 +520,7 @@ publicRouter.post('/registration-links/:slug/register', async (req, res, next) =
 
     const data = parsed.data;
 
-    // A training request or TPC form has no registrant to identify, so the
+    // A training request or TPC Universals has no registrant to identify, so the
     // email rate-limit bucket and the registration fields below only apply to
     // the registration kind.
     const formKind = await getKindForLink(link.RegistrationLinkID);
@@ -621,7 +621,7 @@ publicRouter.post('/registration-links/:slug/register', async (req, res, next) =
     }
 
     // ---- branch on where this form stores its submissions ----
-    // A training request or TPC form is not a workshop registration: it writes
+    // A training request or TPC Universals is not a workshop registration: it writes
     // a core.TrainingRequest row and stops, so it never touches Participant or
     // Registration and never consumes a seat.
     if (isStoredRequestKind(formKind)) {

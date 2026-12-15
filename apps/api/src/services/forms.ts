@@ -22,7 +22,7 @@ import { query, sql, type SqlParam } from '../db.js';
  *
  * `registration` writes a Participant/Registration. `trainingRequest` and
  * `tpcRequest` both write a core.TrainingRequest, so their submissions show up
- * on the Training requests and TPC Form screens respectively rather than the
+ * on the Training requests and TPC Universals screens respectively rather than the
  * registrations list. They share the table but are separate kinds because the
  * two screens list them apart.
  */
@@ -880,7 +880,7 @@ export async function createTemplate(input: {
   // A new template starts as an unpublished v1. A registration form gets only
   // the questions the public page always asks (role, name, email, phone,
   // agency); a training request form gets the request fields instead, and a
-  // TPC form its own question set. Either way it is not a copy of whatever
+  // TPC Universals its own question set. Either way it is not a copy of whatever
   // form was created last.
   const seed =
     kind === 'trainingRequest'
@@ -1354,6 +1354,29 @@ export async function answersForRegistration(registrationId: number) {
 }
 
 /**
+ * The questions of the training-request form currently in use, for the
+ * staff-facing "Form answers" editor.
+ *
+ * Picks the published version of the most recent active `trainingRequest`
+ * template; if none is published, the latest version of that template. Null
+ * when no such template exists, so the drawer can fall back to the built-in
+ * question set.
+ */
+export async function trainingRequestFormVersion(): Promise<FormVersion | null> {
+  const r = await query<{ FormTemplateVersionID: number }>(
+    `SELECT TOP 1 v.FormTemplateVersionID
+       FROM core.FormTemplateVersion v
+       JOIN core.FormTemplate t ON t.FormTemplateID = v.FormTemplateID
+      WHERE t.Kind = 'trainingRequest' AND t.ArchivedAt IS NULL AND t.IsActive = 1
+      ORDER BY CASE WHEN v.PublishedAt IS NOT NULL THEN 0 ELSE 1 END,
+               v.VersionNumber DESC`,
+  );
+  const id = r.recordset[0]?.FormTemplateVersionID;
+  if (!id) return null;
+  return getVersion(id);
+}
+
+/**
  * The answers submitted on a training-request form, grouped by page.
  *
  * Ordered by the page the requester saw, then the question order on it, so
@@ -1389,7 +1412,7 @@ export async function answersForTrainingRequest(trainingRequestId: number) {
   );
 
   /** Page title -> answers, in the order the rows arrived. */
-  const pages: { title: string | null; answers: { label: string; value: string }[] }[] = [];
+  const pages: { title: string | null; answers: TrainingRequestFormAnswer[] }[] = [];
 
   for (const x of r.recordset) {
     const value =
@@ -1402,10 +1425,111 @@ export async function answersForTrainingRequest(trainingRequestId: number) {
       group = { title, answers: [] };
       pages.push(group);
     }
-    group.answers.push({ label: x.Label, value });
+    group.answers.push({
+      questionKey: x.QuestionKey,
+      fieldType: x.FieldType,
+      label: x.Label,
+      value,
+      // Keep the raw stored value so the editor can round-trip a checkbox
+      // list or an agency id without re-parsing the display text.
+      raw: x.AnswerJson ?? x.AnswerText ?? null,
+      // The agency answer stores the AgencyID; keep it so the picker can open
+      // on the school rather than its name.
+      agencyId:
+        x.FieldType === 'agency' && x.AnswerText && /^\d+$/.test(x.AnswerText)
+          ? Number(x.AnswerText)
+          : null,
+    });
   }
 
   return pages;
+}
+
+/** One answer as the drawer's Form answers tab receives it. */
+export interface TrainingRequestFormAnswer {
+  questionKey: string;
+  fieldType: FieldType;
+  label: string;
+  value: string;
+  raw: string | null;
+  agencyId: number | null;
+}
+
+/**
+ * Replace every FormAnswer on a request with the values supplied, keyed by
+ * question key. Questions absent from the map are left untouched; a key with
+ * an empty value removes its answer. Used by the drawer's editable Form
+ * answers tab.
+ */
+export async function saveTrainingRequestFormAnswers(
+  trainingRequestId: number,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const version = await trainingRequestFormVersion();
+  if (!version) return;
+
+  const byKey = new Map(version.questions.map((q) => [q.questionKey, q]));
+
+  for (const [key, raw] of Object.entries(values)) {
+    const q = byKey.get(key);
+    if (!q) continue;
+
+    const empty =
+      raw === null ||
+      raw === undefined ||
+      raw === '' ||
+      (Array.isArray(raw) && raw.length === 0);
+
+    if (empty) {
+      await query(
+        `DELETE FROM core.FormAnswer
+          WHERE TrainingRequestID = @tr AND FormQuestionID = @q`,
+        {
+          tr: { type: sql.Int, value: trainingRequestId },
+          q: { type: sql.Int, value: q.formQuestionId },
+        },
+      );
+      continue;
+    }
+
+    let answerText: string;
+    let answerJson: string | null = null;
+    if (Array.isArray(raw)) {
+      const list = raw.map(String);
+      answerJson = JSON.stringify(list);
+      answerText = list.join(', ');
+    } else {
+      answerText = String(raw);
+    }
+
+    // Upsert: one answer per (request, question). Update first, insert when
+    // nothing was there, so re-saving never duplicates a row.
+    const updated = await query(
+      `UPDATE core.FormAnswer
+          SET AnswerText = @text, AnswerJson = @json
+        WHERE TrainingRequestID = @tr AND FormQuestionID = @q`,
+      {
+        tr: { type: sql.Int, value: trainingRequestId },
+        q: { type: sql.Int, value: q.formQuestionId },
+        text: { type: sql.NVarChar(sql.MAX), value: answerText },
+        json: { type: sql.NVarChar(sql.MAX), value: answerJson },
+      },
+    );
+
+    if ((updated.rowsAffected[0] ?? 0) === 0) {
+      await query(
+        `INSERT INTO core.FormAnswer (FormAnswerID, TrainingRequestID, FormQuestionID, AnswerText, AnswerJson)
+         SELECT ISNULL(MAX(FormAnswerID), 0) + 1, @tr, @q, @text, @json
+           FROM core.FormAnswer WITH (UPDLOCK, HOLDLOCK)`,
+        {
+          tr: { type: sql.Int, value: trainingRequestId },
+          q: { type: sql.Int, value: q.formQuestionId },
+          text: { type: sql.NVarChar(sql.MAX), value: answerText },
+          json: { type: sql.NVarChar(sql.MAX), value: answerJson },
+        },
+      );
+    }
+  }
 }
 
 /** Answers for every registrant on a workshop, grouped by registration. */

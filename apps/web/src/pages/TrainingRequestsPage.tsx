@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { AppShell } from '../components/AppShell';
 import { IconRequests } from '../components/icons';
 import { TrainingRequestDrawer } from '../components/TrainingRequestDrawer';
+import { ImportTrainingRequestsDialog } from '../components/ImportTrainingRequestsDialog';
 import { TrainingRequestCalendar } from '../components/TrainingRequestCalendar';
 import { TrainingRequestDayPanel } from '../components/TrainingRequestDayPanel';
 import { monthLabel, ymd } from '../components/WorkshopCalendar';
@@ -29,7 +30,7 @@ export const SCREENS = {
   },
   tpcRequest: {
     path: '/tpc-requests',
-    title: 'TPC Form',
+    title: 'TPC Universals',
     heading: 'Teacher Parent Consultant requests',
     blurb:
       'Universals trainings and Facilitated Discussions a school has asked its Teacher Parent Consultant for.',
@@ -122,6 +123,7 @@ export function TrainingRequestsPage({
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const [view, setView] = useState<View>(() => readView(screen.viewKey));
   const [cursor, setCursor] = useState(() => {
@@ -246,9 +248,16 @@ export function TrainingRequestsPage({
           <p>{screen.blurb}</p>
         </div>
         {canEdit && (
-          <button type="button" className="btn btn-primary" onClick={openCreate}>
-            Add request
-          </button>
+          <div className="page-head-actions">
+            {kind === 'trainingRequest' && (
+              <button type="button" className="btn btn-ghost" onClick={() => setImportOpen(true)}>
+                Import from Google Sheets
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={openCreate}>
+              Add request
+            </button>
+          </div>
         )}
       </div>
 
@@ -535,6 +544,8 @@ export function TrainingRequestsPage({
           onClose={() => setSelectedDay(null)}
         />
       )}
+
+      {importOpen && <ImportTrainingRequestsDialog onClose={() => setImportOpen(false)} />}
 
       {drawerOpen && (
         <TrainingRequestDrawer

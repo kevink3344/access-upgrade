@@ -21,6 +21,7 @@ import {
   publishVersion,
   restoreTemplate,
   saveDraft,
+  trainingRequestFormVersion,
   updateTemplate,
 } from '../services/forms.js';
 import { isHelpHtmlEmpty, sanitizeHelpHtml } from '../services/help-text.js';
@@ -40,7 +41,7 @@ const questionSchema = z.object({
     // Built-in keys are camelCase (firstName); custom keys are snake_case.
     // Both are allowed, but no spaces or punctuation.
     .regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Use letters, digits and underscores'),
-  // 500, not 200: the TPC form's questions are fixed wording running to
+  // 500, not 200: the TPC Universals's questions are fixed wording running to
   // several sentences, and the column is NVARCHAR(500) (migration 040).
   label: z.string().min(1, 'A label is required').max(500),
   /**
@@ -82,6 +83,34 @@ const pageSchema = z.object({
  *     responses:
  *       200: { description: Templates with their current version }
  */
+formsRouter.get('/training-request/questions', requireAuth, async (_req, res, next) => {
+  try {
+    const version = await trainingRequestFormVersion();
+    if (!version) {
+      res.json([]);
+      return;
+    }
+    const pageTitle = new Map(version.pages.map((p) => [p.formPageId, p.title]));
+    res.json(
+      version.questions.map((q) => ({
+        questionKey: q.questionKey,
+        label: q.label,
+        helpText: q.helpText,
+        placeholder: q.placeholder,
+        fieldType: q.fieldType,
+        isRequired: q.isRequired,
+        options: q.options,
+        maxLength: q.maxLength,
+        pageTitle: q.pageId ? (pageTitle.get(q.pageId) ?? null) : null,
+        branchOnQuestionKey: q.branchOnQuestionKey,
+        branchOptionValue: q.branchOptionValue,
+      })),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
 formsRouter.get('/', requireAuth, async (req, res, next) => {
   try {
     const includeArchived = req.query.includeArchived === 'true' || req.query.includeArchived === '1';
