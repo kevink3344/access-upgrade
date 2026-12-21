@@ -12,6 +12,7 @@ import { useResizableDrawer } from '../hooks/useResizableDrawer';
 import { AgencyPicker } from './AgencyPicker';
 import { DrawerResizeHandle } from './DrawerResizeHandle';
 import { IconAlert } from './icons';
+import { LinkWorkshopPicker } from './LinkWorkshopPicker';
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '—';
@@ -184,6 +185,14 @@ export function TrainingRequestDrawer({
     'request' | 'financials' | 'scheduled' | 'contacts' | 'form'
   >(isTpc ? 'form' : 'request');
 
+  /** Scheduled training tab: link an existing workshop or TPC Universal. */
+  const [linking, setLinking] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [confirmUnlink, setConfirmUnlink] = useState<{
+    workshopId: number;
+    label: string;
+  } | null>(null);
+
   const { data: existing, isLoading } = useQuery({
     queryKey: ['training-request', trainingRequestId],
     queryFn: () => api.trainingRequests.get(trainingRequestId!),
@@ -345,6 +354,33 @@ export function TrainingRequestDrawer({
     onError: (e: Error) => setFormError(e.message),
   });
 
+  const linkWorkshop = useMutation({
+    mutationFn: (body: { workshopId?: number; tpcRequestId?: number }) =>
+      api.trainingRequests.linkWorkshop(trainingRequestId!, body),
+    onSuccess: () => {
+      setLinking(false);
+      setScheduleError(null);
+      qc.invalidateQueries({ queryKey: ['training-request', trainingRequestId] });
+      qc.invalidateQueries({ queryKey: ['training-requests'] });
+    },
+    onError: (e: Error) => setScheduleError(e.message),
+  });
+
+  const unlinkWorkshop = useMutation({
+    mutationFn: (workshopId: number) =>
+      api.trainingRequests.unlinkWorkshop(trainingRequestId!, workshopId),
+    onSuccess: () => {
+      setConfirmUnlink(null);
+      setScheduleError(null);
+      qc.invalidateQueries({ queryKey: ['training-request', trainingRequestId] });
+      qc.invalidateQueries({ queryKey: ['training-requests'] });
+    },
+    onError: (e: Error) => {
+      setScheduleError(e.message);
+      setConfirmUnlink(null);
+    },
+  });
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -446,7 +482,7 @@ export function TrainingRequestDrawer({
               onClick={() => setTab('scheduled')}
               hidden={isTpc && existing.scheduled.length === 0}
             >
-              Scheduled workshops
+              Scheduled training
               {existing.scheduled.length > 0 && (
                 <span className="drawer-tab-count">{existing.scheduled.length}</span>
               )}
@@ -823,24 +859,94 @@ export function TrainingRequestDrawer({
             aria-labelledby="tab-scheduled"
           >
             <div className="tab-section">
-              <fieldset className="fieldset"><legend>Scheduled workshops ({existing.scheduled.length})</legend>
+              <fieldset className="fieldset"><legend>Scheduled training ({existing.scheduled.length})</legend>
+
+              {scheduleError && (
+                <div className="alert alert-error" role="alert">
+                  <IconAlert width={18} height={18} />
+                  <span>{scheduleError}</span>
+                </div>
+              )}
+
+              {canEdit && !linking && (
+                <div className="tab-add" style={{ alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setScheduleError(null);
+                      setLinking(true);
+                    }}
+                  >
+                    Link a workshop or TPC Universal
+                  </button>
+                  <span className="field-hint" style={{ flexBasis: '100%', margin: 0 }}>
+                    Pick an existing workshop or TPC Universal to link to this request.
+                  </span>
+                </div>
+              )}
+
+              {canEdit && linking && (
+                <LinkWorkshopPicker
+                  trainingRequestId={trainingRequestId!}
+                  onPick={(t) =>
+                    linkWorkshop.mutate(
+                      t.kind === 'workshop'
+                        ? { workshopId: t.id }
+                        : { tpcRequestId: t.id },
+                    )
+                  }
+                  onCancel={() => {
+                    setLinking(false);
+                    setScheduleError(null);
+                  }}
+                  busy={linkWorkshop.isPending}
+                />
+              )}
+
               {existing.scheduled.length === 0 ? (
                 <p className="tab-empty">Nothing scheduled yet.</p>
               ) : (
                 <ul className="presenter-list">
                   {existing.scheduled.map((s) => (
-                    <li key={`${s.WorkshopID}-${s.ScheduledOn}`}>
+                    <li key={`${s.LinkKind}-${s.WorkshopID}-${s.ScheduledOn}`}>
                       <div className="presenter-main">
                         <span className="presenter-name">
-                          {s.WorkshopName ?? `Workshop ${s.WorkshopID}`}
+                          {s.WorkshopName ??
+                            (s.LinkKind === 'tpcRequest'
+                              ? `TPC Universal ${s.WorkshopID}`
+                              : `Workshop ${s.WorkshopID}`)}
+                          {s.LinkKind === 'tpcRequest' && (
+                            <span className="link-picker-kind">TPC Universal</span>
+                          )}
                         </span>
                         <span className="muted" style={{ fontSize: 12 }}>
-                          {s.WorkshopCode ?? '—'} · starts {fmtDate(s.StartDate)}
+                          {s.LinkKind === 'tpcRequest'
+                            ? `requested ${fmtDate(s.StartDate)}`
+                            : `${s.WorkshopCode ?? '—'} · starts ${fmtDate(s.StartDate)}`}
                         </span>
                       </div>
                       <span className="muted" style={{ fontSize: 12 }}>
                         scheduled {fmtDate(s.ScheduledOn)}
                       </span>
+                      {canEdit && s.WorkshopID !== null && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm btn-danger-text"
+                          onClick={() =>
+                            setConfirmUnlink({
+                              workshopId: s.WorkshopID!,
+                              label:
+                                s.WorkshopName ??
+                                (s.LinkKind === 'tpcRequest'
+                                  ? `TPC Universal ${s.WorkshopID}`
+                                  : `Workshop ${s.WorkshopID}`),
+                            })
+                          }
+                        >
+                          Unlink
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1029,6 +1135,40 @@ export function TrainingRequestDrawer({
           </div>
         </div>
       )}
+
+      {confirmUnlink && (
+        <div
+          className="drawer-scrim"
+          onMouseDown={(e) => e.target === e.currentTarget && setConfirmUnlink(null)}
+        >
+          <div className="dialog" role="alertdialog" aria-modal="true">
+            <h2>Unlink this item?</h2>
+            <p>
+              “{confirmUnlink.label}” will no longer be listed on this request. The
+              workshop or TPC Universal itself is kept — it may have registrations or
+              other history.
+            </p>
+            <div className="drawer-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setConfirmUnlink(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => unlinkWorkshop.mutate(confirmUnlink.workshopId)}
+                disabled={unlinkWorkshop.isPending}
+              >
+                {unlinkWorkshop.isPending ? 'Unlinking…' : 'Unlink'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

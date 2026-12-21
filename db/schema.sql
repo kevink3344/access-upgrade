@@ -1008,13 +1008,28 @@ END
 IF OBJECT_ID('core.TrainingRequestScheduled', 'U') IS NULL
 BEGIN
 CREATE TABLE core.TrainingRequestScheduled (
-    TrainingRequestID INT           NULL REFERENCES core.TrainingRequest(TrainingRequestID),
-    WorkshopID        INT           NULL REFERENCES core.Workshop(WorkshopID),
-    ScheduledOn       DATETIME2(0)  NULL
+    TrainingRequestID INT           NOT NULL REFERENCES core.TrainingRequest(TrainingRequestID),
+    WorkshopID        INT           NOT NULL REFERENCES core.Workshop(WorkshopID),
+    ScheduledOn       DATETIME2(0)  NULL,
+    CONSTRAINT PK_TrainingRequestScheduled PRIMARY KEY (TrainingRequestID, WorkshopID)
 );
 END
--- 84 rows / 81 distinct (TrainingRequestID, WorkshopID): 3 duplicates exist.
--- No PK is declared; the ETL must resolve them first.
+-- The pair is the key (migration 042): the loaded data is unique, and the
+-- API addresses a link by (request, workshop) for unlinking.
+
+IF OBJECT_ID('core.TrainingRequestTpcLink', 'U') IS NULL
+BEGIN
+CREATE TABLE core.TrainingRequestTpcLink (
+    TrainingRequestID INT          NOT NULL
+        CONSTRAINT FK_TRTpcLink_Request REFERENCES core.TrainingRequest(TrainingRequestID),
+    TpcRequestID      INT          NOT NULL
+        CONSTRAINT FK_TRTpcLink_Tpc REFERENCES core.TrainingRequest(TrainingRequestID),
+    ScheduledOn       DATETIME2(0) NULL,
+    CONSTRAINT PK_TrainingRequestTpcLink PRIMARY KEY (TrainingRequestID, TpcRequestID)
+);
+END
+-- A TPC Universal is a core.TrainingRequest, so the workshop link table's
+-- WorkshopID foreign key cannot carry one (migration 043).
 
 IF OBJECT_ID('core.TrainingRequestPayment', 'U') IS NULL
 BEGIN

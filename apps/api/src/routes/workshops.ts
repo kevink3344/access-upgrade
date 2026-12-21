@@ -401,6 +401,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
       LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
       LEFT JOIN ref.SchoolYear sy ON sy.SchoolYearID = w.SchoolYearID
       LEFT JOIN ref.Category c ON c.CategoryID = w.CategoryID
+      LEFT JOIN core.Agency a ON a.AgencyID = w.AgencyID
       ${whereSql}`;
 
     const countResult = await query<{ n: number }>(`SELECT COUNT(*) AS n ${base}`, params);
@@ -421,6 +422,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
       Capacity: number | null;
       IsClosed: boolean;
       IsCancelled: boolean;
+      AgencyName: string | null;
     }>(
       `SELECT w.WorkshopID,
               w.WorkshopCode,
@@ -434,7 +436,8 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
                 WHERE r.WorkshopID = w.WorkshopID AND r.IsCancelled = 0) AS Registered,
               w.MaxEnrollment AS Capacity,
               w.IsClosed,
-              w.IsCancelled
+              w.IsCancelled,
+              a.AgencyName
        ${base}
        ORDER BY ${orderBy}
        OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`,
@@ -459,6 +462,7 @@ workshopsRouter.get('/', requireAuth, async (req, res, next) => {
         capacity: r.Capacity,
         isClosed: r.IsClosed,
         isCancelled: r.IsCancelled,
+        agencyName: r.AgencyName,
       })),
       page,
       pageSize,

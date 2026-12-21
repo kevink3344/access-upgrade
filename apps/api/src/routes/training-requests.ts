@@ -122,6 +122,17 @@ const KIND_SUBQUERY = `(SELECT TOP 1 ft.Kind
           WHERE fa.TrainingRequestID = t.TrainingRequestID)`;
 
 /**
+ * The same subquery for a query whose request table is not aliased `t`
+ * (the link-target lookup). Column references are unqualified.
+ */
+const KIND_SUBQUERY_UNALIASED = `(SELECT TOP 1 ft.Kind
+           FROM core.FormAnswer fa
+           JOIN core.FormQuestion fq ON fq.FormQuestionID = fa.FormQuestionID
+           JOIN core.FormTemplateVersion fv ON fv.FormTemplateVersionID = fq.FormTemplateVersionID
+           JOIN core.FormTemplate ft ON ft.FormTemplateID = fv.FormTemplateID
+          WHERE fa.TrainingRequestID = TrainingRequestID)`;
+
+/**
  * The search + status + kind filters shared by the list and the calendar, so
  * the two views always agree on what "matching" means. Every column is aliased
  * to `t` (request) and `a` (agency) in both queries.
@@ -240,7 +251,9 @@ trainingRequestsRouter.get('/', requireAuth, async (req, res, next) => {
               (SELECT COUNT(*) FROM core.TrainingRequestQuote qq
                 WHERE qq.TrainingRequestID = t.TrainingRequestID) AS QuoteCount,
               (SELECT COUNT(*) FROM core.TrainingRequestScheduled ss
-                WHERE ss.TrainingRequestID = t.TrainingRequestID) AS ScheduledCount,
+                WHERE ss.TrainingRequestID = t.TrainingRequestID)
+              + (SELECT COUNT(*) FROM core.TrainingRequestTpcLink tl
+                  WHERE tl.TrainingRequestID = t.TrainingRequestID) AS ScheduledCount,
               (SELECT COUNT(*) FROM core.TrainingRequestContact cc
                 WHERE cc.TrainingRequestID = t.TrainingRequestID) AS ContactCount
          FROM core.TrainingRequest t
@@ -346,7 +359,9 @@ trainingRequestsRouter.get('/calendar', requireAuth, async (req, res, next) => {
               (SELECT COUNT(*) FROM core.TrainingRequestQuote qq
                 WHERE qq.TrainingRequestID = t.TrainingRequestID) AS QuoteCount,
               (SELECT COUNT(*) FROM core.TrainingRequestScheduled ss
-                WHERE ss.TrainingRequestID = t.TrainingRequestID) AS ScheduledCount
+                WHERE ss.TrainingRequestID = t.TrainingRequestID)
+              + (SELECT COUNT(*) FROM core.TrainingRequestTpcLink tl
+                  WHERE tl.TrainingRequestID = t.TrainingRequestID) AS ScheduledCount
          FROM core.TrainingRequest t
          LEFT JOIN core.Agency a ON a.AgencyID = t.AgencyID
          ${whereSql}
@@ -673,13 +688,25 @@ trainingRequestsRouter.get('/:id', requireAuth, async (req, res, next) => {
         { id: { type: sql.Int, value: id } },
       ),
       query(
-        `SELECT s.WorkshopID, s.ScheduledOn, w.WorkshopCode, w.StartDate,
-                n.WorkshopName
+        // A workshop link (TrainingRequestScheduled) and a TPC Universal link
+        // (TrainingRequestTpcLink, migration 043) are two tables because the
+        // workshop link's WorkshopID has a foreign key to core.Workshop. The
+        // two are returned as one list, tagged with LinkKind.
+        `SELECT s.WorkshopID, s.ScheduledOn, 'workshop' AS LinkKind,
+                w.WorkshopCode, w.StartDate, n.WorkshopName
            FROM core.TrainingRequestScheduled s
            LEFT JOIN core.Workshop w ON w.WorkshopID = s.WorkshopID
            LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
           WHERE s.TrainingRequestID = @id
-          ORDER BY s.ScheduledOn`,
+         UNION ALL
+         SELECT l.TpcRequestID AS WorkshopID, l.ScheduledOn, 'tpcRequest' AS LinkKind,
+                NULL AS WorkshopCode, tr.RequestDate AS StartDate,
+                a.AgencyName AS WorkshopName
+           FROM core.TrainingRequestTpcLink l
+           LEFT JOIN core.TrainingRequest tr ON tr.TrainingRequestID = l.TpcRequestID
+           LEFT JOIN core.Agency a ON a.AgencyID = tr.AgencyID
+          WHERE l.TrainingRequestID = @id
+          ORDER BY ScheduledOn`,
         { id: { type: sql.Int, value: id } },
       ),
       query(
@@ -937,7 +964,8 @@ trainingRequestsRouter.delete(
       }>(
         `SELECT
            (SELECT COUNT(*) FROM core.TrainingRequestQuote     WHERE TrainingRequestID = @id) AS Quotes,
-           (SELECT COUNT(*) FROM core.TrainingRequestScheduled WHERE TrainingRequestID = @id) AS Scheduled,
+           (SELECT COUNT(*) FROM core.TrainingRequestScheduled WHERE TrainingRequestID = @id)
+           + (SELECT COUNT(*) FROM core.TrainingRequestTpcLink WHERE TrainingRequestID = @id) AS Scheduled,
            (SELECT COUNT(*) FROM core.TrainingRequestPayment   WHERE TrainingRequestID = @id) AS Payments,
            (SELECT COUNT(*) FROM core.TrainingRequestContact   WHERE TrainingRequestID = @id) AS Contacts`,
         { id: { type: sql.Int, value: id } },
@@ -1039,6 +1067,360 @@ trainingRequestsRouter.post(
       );
 
       res.status(201).json({ contactId: created.recordset[0]!.id });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * @openapi
+ * /api/training-requests/{id}/linkable:
+ *   get:
+ *     tags: [Training requests]
+ *     summary: Search workshops and TPC Universals to link to a request
+ *     description: >
+ *       Candidates for the "Link a workshop or TPC Universal" picker: scheduled
+ *       workshops (matched on name, code or agency) and other TPC Universals
+ *       requests (matched on agency, requester or description). The request
+ *       itself and anything already linked to it are left out.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *       - { in: query, name: q, schema: { type: string } }
+ *     responses:
+ *       200: { description: Matching candidates }
+ *       404: { description: Not found }
+ */
+trainingRequestsRouter.get(
+  '/:id/linkable',
+  requireAuth,
+  async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) {
+        res.status(400).json({ error: 'bad_request', message: 'Invalid id' });
+        return;
+      }
+
+      const exists = await query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM core.TrainingRequest WHERE TrainingRequestID = @id',
+        { id: { type: sql.Int, value: id } },
+      );
+      if ((exists.recordset[0]?.n ?? 0) === 0) {
+        res.status(404).json({ error: 'not_found', message: 'Training request not found' });
+        return;
+      }
+
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const like = q ? `%${q}%` : null;
+
+      const [workshops, tpcRequests] = await Promise.all([
+        query<{
+          WorkshopID: number;
+          WorkshopName: string | null;
+          WorkshopCode: string | null;
+          StartDate: Date | null;
+          AgencyName: string | null;
+        }>(
+          `SELECT TOP 25 w.WorkshopID, n.WorkshopName, w.WorkshopCode,
+                  w.StartDate, a.AgencyName
+             FROM core.Workshop w
+             LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
+             LEFT JOIN core.Agency a ON a.AgencyID = w.AgencyID
+            WHERE (@like IS NULL
+                   OR n.WorkshopName LIKE @like
+                   OR w.WorkshopCode LIKE @like
+                   OR a.AgencyName LIKE @like)
+              AND NOT EXISTS (
+                    SELECT 1 FROM core.TrainingRequestScheduled s
+                     WHERE s.TrainingRequestID = @id AND s.WorkshopID = w.WorkshopID)
+            ORDER BY CASE WHEN w.StartDate >= CAST(SYSUTCDATETIME() AS date) THEN 0 ELSE 1 END,
+                     w.StartDate DESC, n.WorkshopName ASC`,
+
+          {
+            id: { type: sql.Int, value: id },
+            like: { type: sql.NVarChar(260), value: like },
+          },
+        ),
+        query<{
+          TrainingRequestID: number;
+          AgencyName: string | null;
+          RequestedBy: string | null;
+          RequestDate: Date | null;
+        }>(
+          `SELECT TOP 25 t.TrainingRequestID, a.AgencyName, t.RequestedBy, t.RequestDate
+             FROM core.TrainingRequest t
+             LEFT JOIN core.Agency a ON a.AgencyID = t.AgencyID
+            WHERE t.TrainingRequestID <> @id
+              AND ${KIND_SUBQUERY} = 'tpcRequest'
+              AND (@like IS NULL
+                   OR a.AgencyName LIKE @like
+                   OR t.RequestedBy LIKE @like
+                   OR t.Description LIKE @like)
+              AND NOT EXISTS (
+                    SELECT 1 FROM core.TrainingRequestTpcLink l
+                     WHERE l.TrainingRequestID = @id AND l.TpcRequestID = t.TrainingRequestID)
+            ORDER BY t.RequestDate DESC`,
+          {
+            id: { type: sql.Int, value: id },
+            like: { type: sql.NVarChar(260), value: like },
+          },
+        ),
+      ]);
+
+      res.json({
+        data: [
+          ...workshops.recordset.map((w) => ({
+            kind: 'workshop' as const,
+            id: w.WorkshopID,
+            label: w.WorkshopName ?? `Workshop ${w.WorkshopID}`,
+            detail: w.WorkshopCode,
+            date: w.StartDate ? w.StartDate.toISOString().slice(0, 10) : null,
+            agencyName: w.AgencyName,
+          })),
+          ...tpcRequests.recordset.map((t) => ({
+            kind: 'tpcRequest' as const,
+            id: t.TrainingRequestID,
+            label: t.AgencyName ?? `TPC request ${t.TrainingRequestID}`,
+            detail: t.RequestedBy,
+            date: t.RequestDate ? t.RequestDate.toISOString().slice(0, 10) : null,
+            agencyName: t.AgencyName,
+          })),
+        ],
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * @openapi
+ * /api/training-requests/{id}/scheduled:
+ *   post:
+ *     tags: [Training requests]
+ *     summary: Link a workshop or TPC Universal to a training request
+ *     description: >
+ *       Records that a workshop was scheduled for this request, or links a
+ *       TPC Universal (another request of the tpcRequest kind). The request's
+ *       Stage pill follows the link, so it flips to "Scheduled" with no status
+ *       column. A pair that is already linked is a 409.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               workshopId: { type: integer }
+ *               tpcRequestId: { type: integer }
+ *     responses:
+ *       201: { description: Linked }
+ *       404: { description: Request or target not found }
+ *       409: { description: Already linked }
+ */
+const linkSchema = z
+  .object({
+    workshopId: z.number().int().positive().optional(),
+    tpcRequestId: z.number().int().positive().optional(),
+  })
+  .refine((v) => (v.workshopId ? 1 : 0) + (v.tpcRequestId ? 1 : 0) === 1, {
+    message: 'Send exactly one of workshopId or tpcRequestId',
+  });
+
+trainingRequestsRouter.post(
+  '/:id/scheduled',
+  requireAuth,
+  requireRole(...EDIT_ROLES),
+  async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const parsed = linkSchema.safeParse(req.body);
+
+      if (!Number.isInteger(id)) {
+        res.status(400).json({ error: 'bad_request', message: 'Invalid id' });
+        return;
+      }
+      if (!parsed.success) {
+        res.status(422).json({
+          error: 'validation_failed',
+          message: 'Send exactly one of workshopId or tpcRequestId',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+        });
+        return;
+      }
+
+      // A TPC Universal is another core.TrainingRequest of the tpcRequest
+      // kind; it is stored in the same link table as a workshop, so the
+      // existing relationship and Stage pill logic work unchanged.
+      const targetId = parsed.data.workshopId ?? parsed.data.tpcRequestId!;
+      const isTpc = parsed.data.tpcRequestId !== undefined;
+
+      const requestExists = await query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM core.TrainingRequest WHERE TrainingRequestID = @id',
+        { id: { type: sql.Int, value: id } },
+      );
+      if ((requestExists.recordset[0]?.n ?? 0) === 0) {
+        res.status(404).json({ error: 'not_found', message: 'Training request not found' });
+        return;
+      }
+
+      if (isTpc) {
+        if (targetId === id) {
+          res.status(422).json({
+            error: 'validation_failed',
+            message: 'A request cannot link to itself.',
+          });
+          return;
+        }
+        const target = await query<{ n: number }>(
+          `SELECT COUNT(*) AS n
+             FROM core.TrainingRequest t
+            WHERE t.TrainingRequestID = @tid AND ${KIND_SUBQUERY} = 'tpcRequest'`,
+          { tid: { type: sql.Int, value: targetId } },
+        );
+        if ((target.recordset[0]?.n ?? 0) === 0) {
+          res.status(404).json({ error: 'not_found', message: 'TPC Universal not found' });
+          return;
+        }
+      } else {
+        const workshopExists = await query<{ n: number }>(
+          'SELECT COUNT(*) AS n FROM core.Workshop WHERE WorkshopID = @wid',
+          { wid: { type: sql.Int, value: targetId } },
+        );
+        if ((workshopExists.recordset[0]?.n ?? 0) === 0) {
+          res.status(404).json({ error: 'not_found', message: 'Workshop not found' });
+          return;
+        }
+      }
+
+      // The pair is the primary key (migrations 042/043). Check first so the
+      // friendly message wins over the constraint error, and still catch the
+      // constraint for the concurrent case.
+      const already = isTpc
+        ? await query<{ n: number }>(
+            `SELECT COUNT(*) AS n
+               FROM core.TrainingRequestTpcLink
+              WHERE TrainingRequestID = @id AND TpcRequestID = @wid`,
+            {
+              id: { type: sql.Int, value: id },
+              wid: { type: sql.Int, value: targetId },
+            },
+          )
+        : await query<{ n: number }>(
+            `SELECT COUNT(*) AS n
+               FROM core.TrainingRequestScheduled
+              WHERE TrainingRequestID = @id AND WorkshopID = @wid`,
+            {
+              id: { type: sql.Int, value: id },
+              wid: { type: sql.Int, value: targetId },
+            },
+          );
+      if ((already.recordset[0]?.n ?? 0) > 0) {
+        res.status(409).json({
+          error: 'conflict',
+          message: isTpc
+            ? 'That TPC Universal is already linked to this request.'
+            : 'That workshop is already linked to this request.',
+        });
+        return;
+      }
+
+      try {
+        await query(
+          isTpc
+            ? `INSERT INTO core.TrainingRequestTpcLink (TrainingRequestID, TpcRequestID, ScheduledOn)
+               VALUES (@id, @wid, SYSUTCDATETIME())`
+            : `INSERT INTO core.TrainingRequestScheduled (TrainingRequestID, WorkshopID, ScheduledOn)
+               VALUES (@id, @wid, SYSUTCDATETIME())`,
+          {
+            id: { type: sql.Int, value: id },
+            wid: { type: sql.Int, value: targetId },
+          },
+        );
+      } catch (err) {
+        const num = (err as { number?: number }).number;
+        if (num === 2627 || num === 2601) {
+          res.status(409).json({
+            error: 'conflict',
+            message: isTpc
+              ? 'That TPC Universal is already linked to this request.'
+              : 'That workshop is already linked to this request.',
+          });
+          return;
+        }
+        throw err;
+      }
+
+      res.status(201).json({
+        trainingRequestId: id,
+        ...(isTpc ? { tpcRequestId: targetId } : { workshopId: targetId }),
+        scheduledOn: new Date().toISOString().slice(0, 10),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * @openapi
+ * /api/training-requests/{id}/scheduled/{workshopId}:
+ *   delete:
+ *     tags: [Training requests]
+ *     summary: Unlink a workshop or TPC Universal from a training request
+ *     description: >
+ *       Removes the link only. The workshop or TPC Universal itself is kept —
+ *       it is a real record and may have registrations or other history.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *       - { in: path, name: workshopId, required: true, schema: { type: integer } }
+ *     responses:
+ *       204: { description: Unlinked }
+ *       404: { description: Link not found }
+ */
+trainingRequestsRouter.delete(
+  '/:id/scheduled/:workshopId',
+  requireAuth,
+  requireRole(...EDIT_ROLES),
+  async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const workshopId = Number(req.params.workshopId);
+      if (!Number.isInteger(id) || !Number.isInteger(workshopId)) {
+        res.status(400).json({ error: 'bad_request', message: 'Invalid id' });
+        return;
+      }
+
+      // The id may be a workshop link or a TPC Universal link; the two live
+      // in separate tables (migration 043).
+      const removedWorkshop = await query(
+        `DELETE FROM core.TrainingRequestScheduled
+          WHERE TrainingRequestID = @id AND WorkshopID = @wid`,
+        {
+          id: { type: sql.Int, value: id },
+          wid: { type: sql.Int, value: workshopId },
+        },
+      );
+      const removedTpc = await query(
+        `DELETE FROM core.TrainingRequestTpcLink
+          WHERE TrainingRequestID = @id AND TpcRequestID = @wid`,
+        {
+          id: { type: sql.Int, value: id },
+          wid: { type: sql.Int, value: workshopId },
+        },
+      );
+      if ((removedWorkshop.rowsAffected[0] ?? 0) === 0 && (removedTpc.rowsAffected[0] ?? 0) === 0) {
+        res.status(404).json({ error: 'not_found', message: 'That link does not exist on this request.' });
+        return;
+      }
+
+      res.status(204).end();
     } catch (err) {
       next(err);
     }

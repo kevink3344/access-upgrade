@@ -137,6 +137,8 @@ export interface WorkshopRow {
   capacity: number | null;
   isClosed: boolean;
   isCancelled: boolean;
+  /** The workshop's agency, when one is set — used by the link picker. */
+  agencyName: string | null;
 }
 
 export interface WorkshopListResponse {
@@ -719,9 +721,30 @@ export interface TrainingRequestContact {
 export interface TrainingRequestScheduled {
   WorkshopID: number | null;
   ScheduledOn: string | null;
+  /** Whether the linked id is a workshop or a TPC Universal (a tpcRequest). */
+  LinkKind: 'workshop' | 'tpcRequest';
   WorkshopCode: string | null;
   StartDate: string | null;
   WorkshopName: string | null;
+}
+
+/**
+ * One candidate for the "Link a workshop or TPC Universal" picker on a
+ * training request: either a scheduled workshop or another training request
+ * of the TPC Universals kind. `kind` tells the two apart.
+ */
+export interface LinkableTarget {
+  kind: 'workshop' | 'tpcRequest';
+  /** WorkshopID for a workshop, TrainingRequestID for a TPC Universal. */
+  id: number;
+  /** The workshop's catalog name, or the TPC request's agency name. */
+  label: string;
+  /** Workshop code, or the TPC request's requested-by name. */
+  detail: string | null;
+  /** The workshop's start date, or the TPC request's request date (YYYY-MM-DD). */
+  date: string | null;
+  /** The workshop's agency, or the TPC request's agency. */
+  agencyName: string | null;
 }
 
 export interface TrainingRequestPayment {

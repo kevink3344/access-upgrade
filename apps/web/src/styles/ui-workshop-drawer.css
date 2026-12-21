@@ -1,6 +1,12 @@
 /* ---------- workshop drawer: presenters / sessions / attendance ---------- */
 .tab-section { display: flex; flex-direction: column; gap: 12px; }
 
+/* A status tab strip sitting at the top of a panel (School Cash items). */
+.status-tabs {
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 .tab-head {
   display: flex;
   align-items: flex-end;
@@ -75,6 +81,70 @@
 .tab-table { font-size: 13px; }
 
 .presenter-list { list-style: none; margin: 0; padding: 0; }
+
+/* ---------- link-existing-workshop picker ---------- */
+.link-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+}
+
+.link-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface-card);
+}
+
+.link-picker-list li + li { border-top: 1px solid var(--border-subtle); }
+
+.link-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  background: none;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-picker-row:hover:not(:disabled) { background: var(--surface-subtle); }
+
+.link-picker-row:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+.link-picker-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.link-picker-kind {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  vertical-align: middle;
+}
 
 .presenter-list li {
   display: flex;

@@ -686,6 +686,21 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       }),
+    linkable: (id: number, q?: string) => {
+      const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+      return request<{ data: import('@pe/shared').LinkableTarget[] }>(
+        `/api/training-requests/${id}/linkable${qs}`,
+      );
+    },
+    linkWorkshop: (id: number, body: { workshopId?: number; tpcRequestId?: number }) =>
+      request<{ trainingRequestId: number; scheduledOn: string }>(
+        `/api/training-requests/${id}/scheduled`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    unlinkWorkshop: (id: number, workshopId: number) =>
+      request<void>(`/api/training-requests/${id}/scheduled/${workshopId}`, {
+        method: 'DELETE',
+      }),
     trainingRequestQuestions: () =>
       request<import('@pe/shared').TrainingRequestFormQuestion[]>('/api/forms/training-request/questions'),
     saveAnswers: (id: number, answers: Record<string, string | string[] | null>) =>

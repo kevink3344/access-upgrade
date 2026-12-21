@@ -34,6 +34,8 @@ export function SchoolCashWorkshops({
   const qc = useQueryClient();
   const [editing, setEditing] = useState<ScoItemRow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Which status tab is showing: every item, only ready ones, or only those needing review. */
+  const [statusTab, setStatusTab] = useState<'all' | 'ready' | 'review'>('all');
 
   const items = useQuery({
     queryKey: ['school-cash', 'items', importId],
@@ -51,6 +53,12 @@ export function SchoolCashWorkshops({
   const ready = items.data?.ready ?? false;
 
   const resolved = useMemo(() => rows.filter((r) => r.WorkshopID !== null).length, [rows]);
+  const needsReview = rows.length - resolved;
+  const visibleRows = useMemo(() => {
+    if (statusTab === 'ready') return rows.filter((r) => r.WorkshopID !== null);
+    if (statusTab === 'review') return rows.filter((r) => r.WorkshopID === null);
+    return rows;
+  }, [rows, statusTab]);
 
   const resolve = useMutation({
     mutationFn: (vars: {
@@ -113,6 +121,38 @@ export function SchoolCashWorkshops({
       )}
 
       <div className="panel">
+        <div className="drawer-tabs status-tabs" role="tablist" aria-label="Filter by status">
+          <button
+            type="button"
+            role="tab"
+            className="drawer-tab"
+            aria-selected={statusTab === 'all'}
+            onClick={() => setStatusTab('all')}
+          >
+            All
+            <span className="drawer-tab-count">{rows.length.toLocaleString()}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="drawer-tab"
+            aria-selected={statusTab === 'ready'}
+            onClick={() => setStatusTab('ready')}
+          >
+            Ready
+            <span className="drawer-tab-count">{resolved.toLocaleString()}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="drawer-tab"
+            aria-selected={statusTab === 'review'}
+            onClick={() => setStatusTab('review')}
+          >
+            Needs review
+            <span className="drawer-tab-count">{needsReview.toLocaleString()}</span>
+          </button>
+        </div>
         <div className="panel-body">
           {items.isLoading ? (
             <div style={{ padding: 18 }}>
@@ -124,6 +164,15 @@ export function SchoolCashWorkshops({
             <div className="empty">
               <IconSchoolCash width={28} height={28} />
               <p style={{ marginTop: 10 }}>This upload has no items.</p>
+            </div>
+          ) : visibleRows.length === 0 ? (
+            <div className="empty">
+              <IconSchoolCash width={28} height={28} />
+              <p style={{ marginTop: 10 }}>
+                {statusTab === 'ready'
+                  ? 'No items are ready yet.'
+                  : 'Nothing needs review — every item has a workshop.'}
+              </p>
             </div>
           ) : (
             <table className="data-table">
@@ -138,7 +187,7 @@ export function SchoolCashWorkshops({
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {visibleRows.map((r) => (
                   <tr key={r.ScoItemID}>
                     <td data-label="Item">{r.ItemName}</td>
                     <td data-label="Rows" className="num">{r.TotalRows.toLocaleString()}</td>
