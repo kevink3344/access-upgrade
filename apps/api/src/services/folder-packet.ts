@@ -16,33 +16,28 @@ import type {
  *
  * Page structure is expressed with CSS `@page` and explicit page breaks
  * rather than by measuring content in JavaScript. A packet is a stack of
- * fixed sheets (a roster, a blank roster, an attendance slip, …), so the page
- * count is known before anything is laid out; that is what lets the contents
- * list print "p. 1–2" and the footer print "Page 1 of 13" honestly.
+ * fixed sheets (a sign-in sheet, a CEU certificate per participant, a
+ * participant list, …), so the page count is known before anything is laid
+ * out; that is what lets the contents list print "p. 1–2" and the footer
+ * print "Page 1 of 13" honestly.
  */
 
 /** Every section, in the order a folder is assembled. */
 export const SECTION_ORDER: PacketSectionKind[] = [
-  'roster',
-  'blank-roster',
-  'attendance',
+  'sign-in',
+  'ceu',
+  'participant-list',
   'eval-teacher',
   'eval-parent',
-  'contact-list',
-  'banner',
-  'instructor-notes',
   'codification',
 ];
 
 export const SECTION_LABELS: Record<PacketSectionKind, string> = {
-  roster: 'Roster',
-  'blank-roster': 'Blank roster',
-  attendance: 'Attendance slip',
+  'sign-in': 'Sign-in sheet',
+  ceu: 'CEU certificate',
+  'participant-list': 'Participant list',
   'eval-teacher': 'Evaluation — teacher',
   'eval-parent': 'Evaluation — parent',
-  'contact-list': 'Contact list',
-  banner: 'Banner',
-  'instructor-notes': 'Instructor notes',
   codification: 'Codification sheet',
 };
 
@@ -60,10 +55,12 @@ export function isPacketSectionKind(value: string): value is PacketSectionKind {
 /**
  * How many sheets a section occupies, given the roster size.
  *
- * The roster is the only section whose length depends on data: 15 rows fit a
- * portrait page at this type size, so 38 participants print as 3 pages. The
- * rest are single sheets by design — a two-page attendance slip would be
- * awkward to use on a clipboard.
+ * The sign-in sheet and participant list are the only sections whose length
+ * depends on data: 15 rows fit a portrait page at this type size, so 38
+ * participants print as 3 pages. The CEU certificate is one page per
+ * participant (a certificate is handed to each person). The rest are single
+ * sheets by design — a two-page sign-in sheet would be awkward to use on a
+ * clipboard.
  */
 const ROSTER_ROWS_PER_PAGE = 15;
 
@@ -74,8 +71,12 @@ function rosterPages(participantCount: number): number {
 
 /** Pages each section occupies. */
 export function sectionPageCount(kind: PacketSectionKind, participantCount: number): number {
-  if (kind === 'roster') return rosterPages(participantCount);
-  if (kind === 'contact-list') return rosterPages(participantCount);
+  if (kind === 'sign-in') return rosterPages(participantCount);
+  if (kind === 'participant-list') return rosterPages(participantCount);
+  // One certificate per participant; a workshop with nobody registered still
+  // gets one page (a note saying so) rather than zero, so the contents list
+  // never skips a section.
+  if (kind === 'ceu') return Math.max(1, participantCount);
   return 1;
 }
 
@@ -99,13 +100,17 @@ export function buildSections(
       note: null as string | null,
     };
 
-    if (kind === 'roster' && detail.rosterEmpty) {
+    if (kind === 'sign-in' && detail.rosterEmpty) {
       section.filled = false;
       section.note = 'No participants registered yet';
     }
-    if (kind === 'instructor-notes' && !detail.hasNotes) {
+    if (kind === 'participant-list' && detail.rosterEmpty) {
       section.filled = false;
-      section.note = 'Workshop notes are empty';
+      section.note = 'No participants registered yet';
+    }
+    if (kind === 'ceu' && detail.rosterEmpty) {
+      section.filled = false;
+      section.note = 'No participants registered yet';
     }
 
     page += pages;
@@ -168,79 +173,16 @@ function titleBlock(workshop: PacketWorkshop): string {
     <p class="pk-meta">${esc([meta, presenters].filter(Boolean).join(' · '))}</p>`;
 }
 
-function rosterSheet(
+/**
+ * Sign-in sheet: one line per participant, with a signature column. This is
+ * the sheet staff put on the table at the door.
+ */
+function signInSheet(
   workshop: PacketWorkshop,
   rows: PacketRosterRow[],
   pageIndex: number,
   pageTotal: number,
 ): string {
-  const body = rows
-    .map(
-      (r) => `
-      <tr>
-        <td class="c-num">${r.index}</td>
-        <td>${esc(r.name)}</td>
-        <td>${esc(r.agency ?? '—')}</td>
-        <td>${esc(r.email ?? '')}</td>
-        <td class="c-credit">${esc(r.credit ?? '—')}</td>
-        <td class="c-attend">${r.attended === true ? '✓' : ''}</td>
-      </tr>`,
-    )
-    .join('');
-
-  return `
-    <section class="pk-page">
-      ${headerHtml(workshop)}
-      ${titleBlock(workshop)}
-      <table class="pk-table">
-        <thead>
-          <tr>
-            <th class="c-num">#</th>
-            <th>Participant</th>
-            <th>Agency</th>
-            <th>Email</th>
-            <th class="c-credit">Credit</th>
-            <th class="c-attend">Attended</th>
-          </tr>
-        </thead>
-        <tbody>${body}</tbody>
-      </table>
-      <div class="pk-sign">
-        <span>Presenter signature</span><span>Date</span><span>Room / site</span>
-      </div>
-      ${footerHtml(workshop, 'Roster (filled)', pageIndex, pageTotal)}
-    </section>`;
-}
-
-function blankRosterSheet(workshop: PacketWorkshop): string {
-  const lines = Array.from(
-    { length: 18 },
-    () =>
-      '<tr><td class="c-num"></td><td></td><td></td><td></td><td class="c-credit"></td><td class="c-attend"></td></tr>',
-  ).join('');
-  return `
-    <section class="pk-page">
-      ${headerHtml(workshop)}
-      ${titleBlock(workshop)}
-      <p class="pk-note">For walk-ins and late registrations.</p>
-      <table class="pk-table pk-table-blank">
-        <thead>
-          <tr>
-            <th class="c-num">#</th>
-            <th>Participant</th>
-            <th>Agency</th>
-            <th>Email</th>
-            <th class="c-credit">Credit</th>
-            <th class="c-attend">Attended</th>
-          </tr>
-        </thead>
-        <tbody>${lines}</tbody>
-      </table>
-      ${footerHtml(workshop, 'Roster (blank)', 1, 1)}
-    </section>`;
-}
-
-function attendanceSheet(workshop: PacketWorkshop, rows: PacketRosterRow[]): string {
   const body = rows
     .map(
       (r) => `
@@ -264,7 +206,42 @@ function attendanceSheet(workshop: PacketWorkshop, rows: PacketRosterRow[]): str
         </thead>
         <tbody>${body}</tbody>
       </table>
-      ${footerHtml(workshop, 'Attendance slip', 1, 1)}
+      ${footerHtml(workshop, 'Sign-in sheet', pageIndex, pageTotal)}
+    </section>`;
+}
+
+/**
+ * Participant list: name, agency and email, for the folder's record.
+ */
+function participantListSheet(
+  workshop: PacketWorkshop,
+  rows: PacketRosterRow[],
+  pageIndex: number,
+  pageTotal: number,
+): string {
+  const body = rows
+    .map(
+      (r) => `
+      <tr>
+        <td class="c-num">${r.index}</td>
+        <td>${esc(r.name)}</td>
+        <td>${esc(r.agency ?? '—')}</td>
+        <td>${esc(r.email ?? '—')}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `
+    <section class="pk-page">
+      ${headerHtml(workshop)}
+      ${titleBlock(workshop)}
+      <table class="pk-table">
+        <thead>
+          <tr><th class="c-num">#</th><th>Participant</th><th>Agency</th><th>Email</th></tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+      ${footerHtml(workshop, 'Participant list', pageIndex, pageTotal)}
     </section>`;
 }
 
@@ -345,64 +322,25 @@ function evaluationSheet(
     </section>`;
 }
 
-function contactListSheet(
-  workshop: PacketWorkshop,
-  rows: PacketRosterRow[],
-  pageIndex: number,
-  pageTotal: number,
-): string {
-  const body = rows
-    .map(
-      (r) => `
-      <tr>
-        <td class="c-num">${r.index}</td>
-        <td>${esc(r.name)}</td>
-        <td>${esc(r.agency ?? '—')}</td>
-        <td>${esc(r.email ?? '—')}</td>
-      </tr>`,
-    )
-    .join('');
-
+/**
+ * A CEU certificate, one per participant.
+ *
+ * The certificate is the same document the Certificates screen issues — the
+ * same template, the same fields — so a CEU printed in the folder is the
+ * document a participant would get from that screen. `html` is the full
+ * certificate document for one participant; it is embedded inside the packet
+ * as its own page so the packet's page count stays truthful.
+ */
+function ceuCertificatePage(certificateHtml: string, emptyNote: boolean): string {
+  if (emptyNote) {
+    return `
+      <section class="pk-page">
+        <div class="pk-note">No participants registered yet — no CEU certificates to print.</div>
+      </section>`;
+  }
   return `
-    <section class="pk-page">
-      ${headerHtml(workshop)}
-      ${titleBlock(workshop)}
-      <table class="pk-table">
-        <thead>
-          <tr><th class="c-num">#</th><th>Participant</th><th>Agency</th><th>Email</th></tr>
-        </thead>
-        <tbody>${body}</tbody>
-      </table>
-      ${footerHtml(workshop, 'Contact list', pageIndex, pageTotal)}
-    </section>`;
-}
-
-function bannerSheet(workshop: PacketWorkshop): string {
-  return `
-    <section class="pk-page pk-page-banner">
-      <div class="pk-banner">
-        <div class="pk-banner-brand">Project Enlightenment</div>
-        <div class="pk-banner-title">${esc(workshop.workshopName)}</div>
-        <div class="pk-banner-meta">
-          ${esc([workshop.dateText, workshop.timeText].filter(Boolean).join(' · '))}
-        </div>
-        <div class="pk-banner-code">${esc(workshop.workshopCode ?? '')}</div>
-      </div>
-      ${footerHtml(workshop, 'Banner', 1, 1)}
-    </section>`;
-}
-
-function instructorNotesSheet(workshop: PacketWorkshop, notes: string | null): string {
-  const content = notes
-    ? `<div class="pk-notes">${esc(notes).replace(/\n/g, '<br />')}</div>`
-    : `<div class="pk-lines">${'<div class="pk-line"></div>'.repeat(14)}</div>`;
-  return `
-    <section class="pk-page">
-      ${headerHtml(workshop)}
-      ${titleBlock(workshop)}
-      <p class="pk-note">Instructor notes</p>
-      ${content}
-      ${footerHtml(workshop, 'Instructor notes', 1, 1)}
+    <section class="pk-page pk-page-cert">
+      <div class="pk-cert-frame">${certificateHtml}</div>
     </section>`;
 }
 
@@ -463,6 +401,12 @@ export interface PacketRenderInput {
    * workshop with no evaluation type still prints a usable sheet.
    */
   evalQuestions?: string[];
+  /**
+   * CEU certificate HTML per participant, keyed by the roster row's index
+   * (1-based). Supplied by the caller, which has the certificate template and
+   * the database handle; this module stays pure.
+   */
+  ceuCertificates?: Map<number, string>;
 }
 
 /**
@@ -541,10 +485,7 @@ function stylesheet(setup: PacketPrintSetup): string {
     }
     .pk-table tbody tr:nth-child(even) { background: #fafbfc; }
     .c-num { width: 26px; text-align: right; color: #6b7780; }
-    .c-credit { width: 56px; }
-    .c-attend { width: 64px; text-align: center; }
     .c-sign { width: 180px; }
-    .pk-table-blank tbody td { height: 22px; }
     .pk-table-attendance tbody td { height: 26px; }
 
     .pk-table-codify th {
@@ -585,12 +526,22 @@ function stylesheet(setup: PacketPrintSetup): string {
     .pk-line { border-bottom: 1px solid #cfd6dc; height: 22px; }
     .pk-notes { font-size: 9.5pt; white-space: pre-wrap; }
 
-    .pk-page-banner { justify-content: center; align-items: center; text-align: center; }
-    .pk-banner { width: 100%; border: 6px double #165788; padding: 40px 24px; }
-    .pk-banner-brand { color: #df6d1c; font-size: 12pt; letter-spacing: 2px; text-transform: uppercase; }
-    .pk-banner-title { color: #165788; font-size: 26pt; font-weight: 700; margin: 18px 0; }
-    .pk-banner-meta { color: #525252; font-size: 12pt; }
-    .pk-banner-code { color: #6b7780; font-size: 10pt; margin-top: 14px; }
+    /* CEU certificate page: the certificate is its own full-page document,
+       so the packet gives it the whole sheet and sits it in a frame. */
+    .pk-page-cert { padding: 0; }
+    .pk-cert-frame {
+      width: 100%;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .pk-cert-frame iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
 
     .pk-foot {
       margin-top: auto;
@@ -617,8 +568,8 @@ function stylesheet(setup: PacketPrintSetup): string {
  * the same markup either way.
  */
 export function renderPacketHtml(input: PacketRenderInput, preview: boolean): string {
-  const { detail, sections, notes, evalQuestions } = input;
-  const { workshop, roster, printSetup } = detail;
+  const { detail, sections, notes, evalQuestions, ceuCertificates } = input;
+  const { workshop, roster } = detail;
   const hasRoster = roster.length > 0;
 
   const rosterChunks = chunk(roster, ROSTER_ROWS_PER_PAGE);
@@ -626,37 +577,35 @@ export function renderPacketHtml(input: PacketRenderInput, preview: boolean): st
 
   for (const kind of sections) {
     switch (kind) {
-      case 'roster': {
+      case 'sign-in': {
         const chunks = rosterChunks.length ? rosterChunks : [[]];
         chunks.forEach((rows, i) => {
-          pages.push(rosterSheet(workshop, rows, i + 1, chunks.length));
+          pages.push(signInSheet(workshop, rows, i + 1, chunks.length));
         });
         break;
       }
-      case 'blank-roster':
-        pages.push(blankRosterSheet(workshop));
+      case 'ceu': {
+        if (roster.length === 0) {
+          pages.push(ceuCertificatePage('', true));
+          break;
+        }
+        for (const row of roster) {
+          pages.push(ceuCertificatePage(ceuCertificates?.get(row.index) ?? '', false));
+        }
         break;
-      case 'attendance':
-        pages.push(attendanceSheet(workshop, roster));
+      }
+      case 'participant-list': {
+        const chunks = rosterChunks.length ? rosterChunks : [[]];
+        chunks.forEach((rows, i) => {
+          pages.push(participantListSheet(workshop, rows, i + 1, chunks.length));
+        });
         break;
+      }
       case 'eval-teacher':
         pages.push(evaluationSheet(workshop, 'teacher', hasRoster, evalQuestions));
         break;
       case 'eval-parent':
         pages.push(evaluationSheet(workshop, 'parent', hasRoster, evalQuestions));
-        break;
-      case 'contact-list': {
-        const chunks = rosterChunks.length ? rosterChunks : [[]];
-        chunks.forEach((rows, i) => {
-          pages.push(contactListSheet(workshop, rows, i + 1, chunks.length));
-        });
-        break;
-      }
-      case 'banner':
-        pages.push(bannerSheet(workshop));
-        break;
-      case 'instructor-notes':
-        pages.push(instructorNotesSheet(workshop, notes));
         break;
       case 'codification':
         pages.push(codificationSheet(workshop, detail));
@@ -688,7 +637,7 @@ export function renderPacketHtml(input: PacketRenderInput, preview: boolean): st
 <head>
 <meta charset="utf-8" />
 <title>${esc(workshop.workshopCode ?? 'Packet')} — ${esc(workshop.workshopName)}</title>
-<style>${stylesheet(printSetup)}${previewCss}</style>
+<style>${stylesheet(detail.printSetup)}${previewCss}</style>
 </head>
 <body>
 ${pages.join('\n')}

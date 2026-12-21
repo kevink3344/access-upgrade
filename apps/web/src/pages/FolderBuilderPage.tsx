@@ -22,14 +22,11 @@ import { IconReports } from '../components/icons';
  */
 
 const SECTION_ORDER: PacketSectionKind[] = [
-  'roster',
-  'blank-roster',
-  'attendance',
+  'sign-in',
+  'ceu',
+  'participant-list',
   'eval-teacher',
   'eval-parent',
-  'contact-list',
-  'banner',
-  'instructor-notes',
   'codification',
 ];
 
@@ -140,29 +137,6 @@ export function FolderBuilderPage() {
   }
 
   /**
-   * True when the folder differs from a freshly opened one — every sheet
-   * ticked, default paper and margins. Drives the Reset button's enabled
-   * state, so it never looks like an action that would do nothing.
-   */
-  const optionsChanged = useMemo(() => {
-    const sameSections =
-      sections.length === SECTION_ORDER.length &&
-      SECTION_ORDER.every((k) => sections.includes(k));
-    return (
-      !sameSections ||
-      setup.paper !== DEFAULT_SETUP.paper ||
-      setup.orientation !== DEFAULT_SETUP.orientation ||
-      setup.margin !== DEFAULT_SETUP.margin ||
-      setup.copies !== DEFAULT_SETUP.copies
-    );
-  }, [sections, setup]);
-
-  function resetOptions() {
-    setSections(SECTION_ORDER);
-    setSetup(DEFAULT_SETUP);
-  }
-
-  /**
    * Prints the packet.
    *
    * The iframe holds the real document, so its own print dialog is the
@@ -198,15 +172,6 @@ export function FolderBuilderPage() {
           </p>
         </div>
         <div className="row-actions">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={resetOptions}
-            disabled={!optionsChanged}
-            title="Restore the default sheets and print setup"
-          >
-            Reset options
-          </button>
           <button
             type="button"
             className="btn btn-ghost"

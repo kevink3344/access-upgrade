@@ -2192,14 +2192,11 @@ export interface ScoHistoryResponse {
  * list and the printed page numbers cannot drift apart.
  */
 export type PacketSectionKind =
-  | 'roster'
-  | 'blank-roster'
-  | 'attendance'
+  | 'sign-in'
+  | 'ceu'
+  | 'participant-list'
   | 'eval-teacher'
   | 'eval-parent'
-  | 'contact-list'
-  | 'banner'
-  | 'instructor-notes'
   | 'codification';
 
 export interface PacketSection {
@@ -2225,6 +2222,8 @@ export interface PacketPrintSetup {
 
 export interface PacketRosterRow {
   index: number;
+  /** The participant's id, so the CEU certificate can be built for them. */
+  participantId?: number;
   name: string;
   agency: string | null;
   email: string | null;

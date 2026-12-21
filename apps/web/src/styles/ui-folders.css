@@ -75,7 +75,7 @@
 }
 
 .fb-workshop.is-active {
-  background: var(--badge-green-bg, #eef7c9);
+  background: var(--badge-yellow-bg, #fdf6c9);
   border-color: var(--primary-color);
 }
 

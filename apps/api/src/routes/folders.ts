@@ -22,6 +22,18 @@ import type {
   PacketWorkshopOption,
 } from '@pe/shared';
 import { questionsForEvalType } from '../services/evaluations.js';
+import { buildCertificateModel } from '../services/certificate-model.js';
+import { renderCertificateHtml } from '../services/certificate-template.js';
+
+/** Minimal HTML escaping for the eligibility note printed in place of a certificate. */
+function esc(value: string | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 /**
  * Folder builder.
@@ -160,6 +172,7 @@ interface WorkshopRow {
   TimesText: string | null;
   Room: number | null;
   SchoolYear: string | null;
+  SchoolYearID: number | null;
   Notes: string | null;
   EvalTypeID: number | null;
 }
@@ -169,7 +182,7 @@ async function loadWorkshop(workshopId: number): Promise<WorkshopRow | null> {
     `SELECT w.WorkshopID, w.WorkshopCode, n.WorkshopName,
             CONVERT(NVARCHAR(10), w.StartDate, 23) AS StartDate,
             w.DatesText, w.TimesText, w.Room,
-           sy.SchoolYear, w.Notes, w.EvalTypeID
+           sy.SchoolYear, w.SchoolYearID, w.Notes, w.EvalTypeID
        FROM core.Workshop w
        LEFT JOIN core.WorkshopName n ON n.WorkshopNameID = w.WorkshopNameID
        LEFT JOIN ref.SchoolYear sy ON sy.SchoolYearID = w.SchoolYearID
@@ -181,6 +194,7 @@ async function loadWorkshop(workshopId: number): Promise<WorkshopRow | null> {
 
 async function loadRoster(workshopId: number): Promise<PacketRosterRow[]> {
   const r = await query<{
+    ParticipantID: number;
     FirstName: string | null;
     LastName: string | null;
     Email: string | null;
@@ -188,7 +202,8 @@ async function loadRoster(workshopId: number): Promise<PacketRosterRow[]> {
     CreditCode: string | null;
     Attended: boolean | null;
   }>(
-    `SELECT p.FirstName, p.LastName, p.Email, a.AgencyName, ct.CreditCode, r.Attended
+    `SELECT p.ParticipantID, p.FirstName, p.LastName, p.Email, a.AgencyName,
+            ct.CreditCode, r.Attended
        FROM core.Registration r
        JOIN core.Participant p ON p.ParticipantID = r.ParticipantID
        LEFT JOIN core.Agency a ON a.AgencyID = p.AgencyID
@@ -200,12 +215,44 @@ async function loadRoster(workshopId: number): Promise<PacketRosterRow[]> {
 
   return r.recordset.map((row, i) => ({
     index: i + 1,
+    participantId: row.ParticipantID,
     name: `${row.LastName ?? ''}, ${row.FirstName ?? ''}`.replace(/^, |, $/g, '').trim() || 'Unnamed participant',
     agency: row.AgencyName,
     email: row.Email,
     credit: row.CreditCode,
     attended: row.Attended,
   }));
+}
+
+/**
+ * Builds the CEU certificate HTML for every participant on the roster.
+ *
+ * A CEU certificate is one page per participant — the same document the
+ * Certificates screen issues (same template, same fields). A participant who
+ * is not eligible for a CEU that year gets a short note instead of a blank
+ * page, so the folder never silently drops someone.
+ */
+async function loadCeuCertificates(
+  workshopId: number,
+  schoolYearId: number | null,
+  roster: PacketRosterRow[],
+): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (schoolYearId === null || roster.length === 0) return out;
+
+  for (const row of roster) {
+    if (row.participantId === undefined) continue;
+    const model = await buildCertificateModel(row.participantId, schoolYearId, 'CEU');
+    if (model) {
+      out.set(row.index, renderCertificateHtml(model));
+    } else {
+      out.set(
+        row.index,
+        `<div class="pk-note">${esc(row.name)} is not eligible for a CEU certificate this school year.</div>`,
+      );
+    }
+  }
+  return out;
 }
 
 async function loadPresenters(workshopId: number): Promise<string[]> {
@@ -274,7 +321,13 @@ async function buildPacket(
   // evaluation type; the sheet then falls back to generic questions.
   const evalQuestions = (await questionsForEvalType(workshop.EvalTypeID)).map((q) => q.question);
 
-  return { detail, sections, notes: workshop.Notes, evalQuestions };
+  // One CEU certificate per participant, the same document the Certificates
+  // screen issues. Only built when the folder asks for the CEU section.
+  const ceuCertificates = sections.includes('ceu')
+    ? await loadCeuCertificates(workshopId, workshop.SchoolYearID, roster)
+    : new Map<number, string>();
+
+  return { detail, sections, notes: workshop.Notes, evalQuestions, ceuCertificates };
 }
 
 /**
