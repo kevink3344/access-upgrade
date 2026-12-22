@@ -6,13 +6,14 @@ import { requireAuth, requireRole } from '../auth/middleware.js';
 import { notifySchoolCashApplied } from '../services/notifications.js';
 import {
   bestWorkshop,
-    classifyItem,
+  canAutoResolve,
+  classifyItem,
   identitiesFor,
   matchRow,
   normaliseItemName,
+  parseItemDate,
   parseMoney,
   parseScoCsv,
-  NAME_MATCH_THRESHOLD,
   type MatchCandidate,
   type ScoCsvRow,
   type WorkshopOption,
@@ -484,31 +485,53 @@ async function allWorkshops(): Promise<Omit<WorkshopOption, 'score'>[]> {
  * date suffix does not create a separate entry for every session.
  */
 async function buildItems(tx: sql.Transaction, importId: number): Promise<void> {
-  const rows = await txQuery<{ ScoRowID: number; ItemName: string | null; ItemBalance: string | null }>(
+  const rows = await txQuery<{
+    ScoRowID: number;
+    ItemName: string | null;
+    ItemBalance: string | null;
+    PurchasedDate: string | null;
+  }>(
     tx,
-    `SELECT ScoRowID, ItemName, ItemBalance FROM core.ScoRow WHERE ScoImportID = @id`,
+    `SELECT ScoRowID, ItemName, ItemBalance, PurchasedDate FROM core.ScoRow WHERE ScoImportID = @id`,
     { id: { type: sql.Int, value: importId } },
   );
 
   const grouped = new Map<
     string,
-    { rowIds: number[]; balance: string | null }
+    {
+      rowIds: number[];
+      balance: string | null;
+      purchasedOn: string | null;
+      /** The first raw item name, which still carries the session date. */
+      rawName: string;
+    }
   >();
   for (const r of rows.recordset) {
     const name = normaliseItemName(r.ItemName);
     if (!name) continue;
     const cur = grouped.get(name);
     if (cur) cur.rowIds.push(r.ScoRowID);
-    else grouped.set(name, { rowIds: [r.ScoRowID], balance: r.ItemBalance });
+    else
+      grouped.set(name, {
+        rowIds: [r.ScoRowID],
+        balance: r.ItemBalance,
+        purchasedOn: isoDate(r.PurchasedDate),
+        rawName: r.ItemName ?? name,
+      });
   }
 
   const workshops = await allWorkshops();
 
   for (const [name, info] of grouped) {
-    const suggestion = bestWorkshop(name, workshops);
-    // A suggestion at or above the auto-match threshold is accepted outright;
-    // anything lower is offered for an admin to confirm.
-    const autoResolve = suggestion !== null && suggestion.score >= NAME_MATCH_THRESHOLD;
+    // The vendor appends the session date to the item name. It is the only
+    // thing that can tell two sessions with the same name apart. Read it from
+    // the raw name: normalising strips the date.
+    const sessionDate = parseItemDate(info.rawName, info.purchasedOn);
+    const suggestion = bestWorkshop(name, workshops, sessionDate);
+    // A suggestion at or above the auto-match threshold is accepted outright
+    // — unless the name maps to several sessions and the date does not pick
+    // one, in which case an admin has to choose.
+    const autoResolve = canAutoResolve(name, workshops, suggestion, sessionDate);
 
     const created = await txQuery<{ ScoItemID: number }>(
       tx,

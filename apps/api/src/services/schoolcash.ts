@@ -184,6 +184,63 @@ export function normaliseItemName(name: string | null): string {
     .trim();
 }
 
+/**
+ * The session date the vendor appends to an item name, as ISO `YYYY-MM-DD`.
+ *
+ * Workshop names are not unique — "Handwriting: The Building Blocks" has four
+ * sessions — so the name alone cannot say which one an item is for. The date
+ * is the only thing in the file that can: "Handwriting: The Building Blocks-
+ * 9/15/26" is the 15 September 2026 session, not the January one.
+ *
+ * The vendor writes these as `M/D`, `M/D/YY` or `M/D/YYYY`. A year is often
+ * omitted, and `purchasedOn` (the row's `Purchased` date) supplies it: a
+ * session is bought before it runs, so an undated purchase late in the year is
+ * for the next year's session. A purchase in January for a "10/1" session is
+ * for that October.
+ *
+ * Returns null when the name carries no date, or the date is not a real one
+ * (the vendor occasionally types a month or day that does not exist).
+ */
+export function parseItemDate(
+  name: string | null,
+  purchasedOn?: string | null,
+): string | null {
+  if (!name) return null;
+  // The raw item name still ends in the date — `normaliseItemName` is what
+  // strips it, and callers often pass the normalised name, which no longer
+  // has one. Accept either, so the date survives being normalised first.
+  const m = /(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s*$/.exec(name.trim());
+  if (!m) return null;
+
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  let year: number;
+  if (m[3]) {
+    year = Number(m[3]);
+    if (year < 100) year += 2000;
+  } else {
+    const p = purchasedOn ? /^(\d{4})-(\d{2})-(\d{2})/.exec(purchasedOn) : null;
+    if (!p) return null;
+    const purchaseYear = Number(p[1]);
+    const purchaseMonth = Number(p[2]);
+    // A session is bought before it runs. A purchase in the last four months
+    // of the year for a date earlier in the year is for next year's session.
+    year = month < purchaseMonth - 7 ? purchaseYear + 1 : purchaseYear;
+  }
+
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /** A stable identity for a vendor row, used to recognise a row that has
  * already been applied.
  *
@@ -435,10 +492,23 @@ export const NAME_MATCH_THRESHOLD = 0.6;
  */
 export const SUGGESTION_THRESHOLD = 0.25;
 
-/** Picks the workshop an item most likely refers to, if any is close enough. */
+/**
+ * Picks the workshop an item most likely refers to, if any is close enough.
+ *
+ * Workshop names are not unique: "Handwriting: The Building Blocks" has four
+ * sessions. When several workshops tie on name score, the session date the
+ * vendor appends to the item name is the only thing that can tell them apart,
+ * so a tie is broken by `sessionDate` (from `parseItemDate`). A workshop whose
+ * `startDate` matches wins outright, even over a slightly higher name score.
+ *
+ * If the name is ambiguous and the date does not settle it, the result is
+ * still returned for display — but the caller must not auto-accept it. A
+ * wrong session is worse than a question.
+ */
 export function bestWorkshop(
   itemName: string | null,
   options: Omit<WorkshopOption, 'score'>[],
+  sessionDate?: string | null,
 ): WorkshopOption | null {
   // A site booking is a school buying a day, not a workshop. Offering the
   // closest workshop name as a "suggestion" invites someone to confirm a
@@ -448,11 +518,52 @@ export function bestWorkshop(
   let best: WorkshopOption | null = null;
   for (const o of options) {
     const score = nameSimilarity(itemName, o.workshopName);
-    if (score >= SUGGESTION_THRESHOLD && (!best || score > best.score)) {
+    if (score < SUGGESTION_THRESHOLD) continue;
+
+    if (!best) {
       best = { ...o, score };
+      continue;
     }
+
+    const onDate = sessionDate != null && o.startDate === sessionDate;
+    const bestOnDate = sessionDate != null && best.startDate === sessionDate;
+
+    if (onDate !== bestOnDate) {
+      if (onDate) best = { ...o, score };
+      continue;
+    }
+
+    if (score > best.score) best = { ...o, score };
   }
   return best;
+}
+
+/**
+ * Whether an item's suggestion is safe to accept without a human.
+ *
+ * A name that maps to more than one workshop is only safe when the session
+ * date picks exactly one of them. Otherwise the suggestion is still shown,
+ * but the item waits for an admin to choose — the step-1 screen lists every
+ * session with its code and date.
+ */
+export function canAutoResolve(
+  itemName: string | null,
+  options: Omit<WorkshopOption, 'score'>[],
+  suggestion: WorkshopOption | null,
+  sessionDate?: string | null,
+): boolean {
+  if (!suggestion || suggestion.score < NAME_MATCH_THRESHOLD) return false;
+
+  const matches = options.filter(
+    (o) => nameSimilarity(itemName, o.workshopName) >= NAME_MATCH_THRESHOLD,
+  );
+  if (matches.length <= 1) return true;
+
+  if (sessionDate) {
+    const onDate = matches.filter((o) => o.startDate === sessionDate);
+    if (onDate.length === 1) return true;
+  }
+  return false;
 }
 
 /**

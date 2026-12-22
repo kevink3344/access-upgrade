@@ -167,8 +167,10 @@ describe.skipIf(!hasDatabase)('School Cash endpoints', () => {
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const header =
       'Purchaser Email,Item Name,Item Id,Paid Item Balance,Paid Transaction Fee,Purchased,Paid Amount,Payments';
-    const shared = `dupe-${stamp}@example.invalid,Sensory Processing and Self-Regulation,50295,$25.00,$1.10,09/15/2026,$26.10,paid`;
-    const extra = `dupe-${stamp}@example.invalid,Handwriting: The Building Blocks,46947,$25.00,$1.10,09/16/2026,$26.10,paid`;
+    // Unambiguous names: a repeated name is no longer auto-resolved (the
+    // admin picks the session), so it would never reach the duplicate check.
+    const shared = `dupe-${stamp}@example.invalid,Building Little Hands: Fine Motor Development and Activities for Preschoolers,50295,$25.00,$1.10,09/15/2026,$26.10,paid`;
+    const extra = `dupe-${stamp}@example.invalid,Behavior as Communication in Young Children,46947,$25.00,$1.10,09/16/2026,$26.10,paid`;
 
     const up = (name: string, body: string) =>
       api

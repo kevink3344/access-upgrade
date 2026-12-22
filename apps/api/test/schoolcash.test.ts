@@ -11,7 +11,9 @@ import {
   normaliseItemName,
   nameSimilarity,
   bestWorkshop,
+  canAutoResolve,
   classifyItem,
+  parseItemDate,
   NAME_MATCH_THRESHOLD,
   REQUIRED_COLUMNS,
   type MatchCandidate,
@@ -404,6 +406,46 @@ describe('normaliseItemName', () => {
   });
 });
 
+describe('parseItemDate', () => {
+  it('reads an explicit two-digit year', () => {
+    expect(parseItemDate('Handwriting: The Building Blocks- 9/15/26')).toBe('2026-09-15');
+    expect(parseItemDate('A Guided Observation of the Demonstration Preschool Classroom (DPS)- 1/28/27')).toBe(
+      '2027-01-28',
+    );
+  });
+
+  it('reads an explicit four-digit year', () => {
+    expect(parseItemDate('Positive Solutions for Families- The Power of Routines- 1/11/2027')).toBe(
+      '2027-01-11',
+    );
+  });
+
+  it('infers the year from the purchase date when the name omits it', () => {
+    // Bought 2026-09-30 for an October session: same year.
+    expect(parseItemDate('A Guided Observation of the Demonstration Preschool Classroom (DPS) 10/1', '2026-09-30')).toBe(
+      '2026-10-01',
+    );
+    // Bought 2026-12-15 for a January session: next year.
+    expect(parseItemDate('A Guided Observation of the Demonstration Preschool Classroom (DPS) 1/28', '2026-12-15')).toBe(
+      '2027-01-28',
+    );
+  });
+
+  it('returns null when the name has no date', () => {
+    expect(parseItemDate('Sensory Processing and Self-Regulation')).toBeNull();
+    expect(parseItemDate(null)).toBeNull();
+  });
+
+  it('returns null when an undated item has no purchase date to infer from', () => {
+    expect(parseItemDate('A Guided Observation of the Blended Classroom (BC) 11/10', null)).toBeNull();
+  });
+
+  it('rejects a date that does not exist', () => {
+    expect(parseItemDate('Something- 2/30/26')).toBeNull();
+    expect(parseItemDate('Something- 13/1/26')).toBeNull();
+  });
+});
+
 describe('nameSimilarity', () => {
   it('is 1 for identical names', () => {
     expect(nameSimilarity('Sensory Processing and Self-Regulation', 'Sensory Processing and Self-Regulation')).toBe(1);
@@ -527,6 +569,81 @@ describe('bestWorkshop', () => {
   it('returns null for a blank or missing name', () => {
     expect(bestWorkshop(null, options)).toBeNull();
     expect(bestWorkshop('', options)).toBeNull();
+  });
+});
+
+describe('repeated workshop names', () => {
+  // Regression: "Handwriting: The Building Blocks" has four sessions. The
+  // 9/15/26 item resolved to the latest one (2027-01-12) and the fall
+  // participants were registered on it. The session date in the item name is
+  // the only thing that can tell the sessions apart.
+  const sessions = [
+    { workshopId: 2909, workshopName: 'Handwriting: The Building Blocks', workshopCode: 'TPB2622', startDate: '2025-10-09', price: 25 },
+    { workshopId: 2910, workshopName: 'Handwriting: The Building Blocks', workshopCode: 'TPB2630', startDate: '2026-01-15', price: 25 },
+    { workshopId: 2928, workshopName: 'Handwriting: The Building Blocks', workshopCode: 'TPB2767', startDate: '2026-09-15', price: 25 },
+    { workshopId: 2992, workshopName: 'Handwriting: The Building Blocks', workshopCode: 'TPB2777', startDate: '2027-01-12', price: null },
+  ];
+
+  it('picks the session whose date matches the item name', () => {
+    const name = normaliseItemName('Handwriting: The Building Blocks- 9/15/26');
+    const date = parseItemDate('Handwriting: The Building Blocks- 9/15/26', '2026-09-11');
+    const best = bestWorkshop(name, sessions, date);
+    expect(best?.workshopId).toBe(2928);
+    expect(canAutoResolve(name, sessions, best, date)).toBe(true);
+  });
+
+  it('reads the date from the raw item name, not the normalised one', () => {
+    // buildItems normalises the item name for grouping, which strips the date.
+    // The date has to be read before that, or it is lost and the item falls back
+    // to "ambiguous" — the exact bug that let the 9/15/26 item land on 2992.
+    const raw = 'Handwriting: The Building Blocks- 9/15/26';
+    const name = normaliseItemName(raw);
+    expect(parseItemDate(name, '2026-09-11')).toBeNull();
+    const date = parseItemDate(raw, '2026-09-11');
+    expect(date).toBe('2026-09-15');
+    const best = bestWorkshop(name, sessions, date);
+    expect(best?.workshopId).toBe(2928);
+    expect(canAutoResolve(name, sessions, best, date)).toBe(true);
+  });
+
+  it('does not auto-resolve a repeated name when the date picks no session', () => {
+    const name = normaliseItemName('Handwriting: The Building Blocks- 3/4/26');
+    const date = parseItemDate('Handwriting: The Building Blocks- 3/4/26', '2026-01-01');
+    const best = bestWorkshop(name, sessions, date);
+    // A suggestion is still offered for display, but it is not safe to accept.
+    expect(best).not.toBeNull();
+    expect(canAutoResolve(name, sessions, best, date)).toBe(false);
+  });
+
+  it('does not auto-resolve a repeated name when the item carries no date', () => {
+    const name = 'Handwriting: The Building Blocks';
+    const best = bestWorkshop(name, sessions, null);
+    expect(best).not.toBeNull();
+    expect(canAutoResolve(name, sessions, best, null)).toBe(false);
+  });
+
+  it('auto-resolves a name that maps to exactly one session', () => {
+    const unique = [
+      { workshopId: 3004, workshopName: 'Building Little Hands: Fine Motor Development and Activities for Preschoolers', workshopCode: 'PTPB2790', startDate: '2027-03-02', price: 25 },
+    ];
+    const name = 'Building Little Hands: Fine Motor Development and Activities for Preschoolers';
+    const best = bestWorkshop(name, unique, null);
+    expect(best?.workshopId).toBe(3004);
+    expect(canAutoResolve(name, unique, best, null)).toBe(true);
+  });
+
+  it('prefers the dated session even when a name is only a near match', () => {
+    // Two DPS sessions, and the item names a date that belongs to the older one.
+    const dps = [
+      { workshopId: 2957, workshopName: 'A Guided Observation of the Demonstration Preschool Classroom (DPS)', workshopCode: 'TDB2707', startDate: '2026-10-29', price: 30 },
+      { workshopId: 3005, workshopName: 'A Guided Observation of the Demonstration Preschool Classroom (DPS)', workshopCode: 'TDB2714', startDate: '2027-03-09', price: null },
+    ];
+    const raw = 'A Guided Observation of the Demonstration Preschool Classroom (DPS) 10/29';
+    const name = normaliseItemName(raw);
+    const date = parseItemDate(raw, '2026-10-20');
+    const best = bestWorkshop(name, dps, date);
+    expect(best?.workshopId).toBe(2957);
+    expect(canAutoResolve(name, dps, best, date)).toBe(true);
   });
 });
 
