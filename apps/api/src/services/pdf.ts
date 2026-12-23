@@ -164,6 +164,109 @@ const CHROME_LIBS: [lib: string, pkg: string][] = [
   ['libasound.so.2', 'libasound2'],
 ];
 
+
+interface ChromeDeb {
+  /** Shared objects this package provides, used to pick only what is missing. */
+  libs: string[];
+  url: string;
+}
+
+/**
+ * Chrome's runtime libraries and their dependency closure for Ubuntu 22.04
+ * (jammy), the base of the App Service Linux image. Every URL was checked to
+ * return 200. Pinned versions beat guessing package names: Ubuntu 24.04 renamed
+ * several (libglib2.0-0t64, libcups2t64, libasound2t64), so a name that exists
+ * on one image 404s on the other.
+ */
+const CHROME_DEB_BUNDLE: ChromeDeb[] = [
+  { libs: ['coreutils_8.32-4.1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/c/coreutils/coreutils_8.32-4.1ubuntu1_amd64.deb' },
+  { libs: ['debconf_1.5.79ubuntu1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/d/debconf/debconf_1.5.79ubuntu1_all.deb' },
+  { libs: ['fontconfig_2.13.1-4.2ubuntu5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/f/fontconfig/fontconfig_2.13.1-4.2ubuntu5_amd64.deb' },
+  { libs: ['fontconfig-config_2.13.1-4.2ubuntu5_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/f/fontconfig/fontconfig-config_2.13.1-4.2ubuntu5_all.deb' },
+  { libs: ['fonts-dejavu-core_2.37-2build1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-2build1_all.deb' },
+  { libs: ['gcc-12-base_12-20220319-1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/gcc-12/gcc-12-base_12-20220319-1ubuntu1_amd64.deb' },
+  { libs: ['libasound2_1.2.6.1-1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2_1.2.6.1-1ubuntu1_amd64.deb' },
+  { libs: ['libasound2-data_1.2.6.1-1ubuntu1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2-data_1.2.6.1-1ubuntu1_all.deb' },
+  { libs: ['libatk1.0-0_2.36.0-3build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/atk1.0/libatk1.0-0_2.36.0-3build1_amd64.deb' },
+  { libs: ['libatk1.0-data_2.36.0-3build1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/atk1.0/libatk1.0-data_2.36.0-3build1_all.deb' },
+  { libs: ['libatk-bridge2.0-0_2.38.0-3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/at-spi2-atk/libatk-bridge2.0-0_2.38.0-3_amd64.deb' },
+  { libs: ['libatspi2.0-0_2.44.0-3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/at-spi2-core/libatspi2.0-0_2.44.0-3_amd64.deb' },
+  { libs: ['libavahi-client3_0.8-5ubuntu5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/avahi/libavahi-client3_0.8-5ubuntu5_amd64.deb' },
+  { libs: ['libavahi-common3_0.8-5ubuntu5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/avahi/libavahi-common3_0.8-5ubuntu5_amd64.deb' },
+  { libs: ['libavahi-common-data_0.8-5ubuntu5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/a/avahi/libavahi-common-data_0.8-5ubuntu5_amd64.deb' },
+  { libs: ['libblkid1_2.37.2-4ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/u/util-linux/libblkid1_2.37.2-4ubuntu3_amd64.deb' },
+  { libs: ['libbrotli1_1.0.9-2build6_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/b/brotli/libbrotli1_1.0.9-2build6_amd64.deb' },
+  { libs: ['libbsd0_0.11.5-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libb/libbsd/libbsd0_0.11.5-1_amd64.deb' },
+  { libs: ['libc6_2.35-0ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.35-0ubuntu3_amd64.deb' },
+  { libs: ['libcairo2_1.16.0-5ubuntu2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/c/cairo/libcairo2_1.16.0-5ubuntu2_amd64.deb' },
+  { libs: ['libcom-err2_1.46.5-2ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/e/e2fsprogs/libcom-err2_1.46.5-2ubuntu1_amd64.deb' },
+  { libs: ['libcrypt1_4.4.27-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcrypt/libcrypt1_4.4.27-1_amd64.deb' },
+  { libs: ['libcups2_2.4.1op1-1ubuntu4_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/c/cups/libcups2_2.4.1op1-1ubuntu4_amd64.deb' },
+  { libs: ['libdatrie1_0.2.13-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libd/libdatrie/libdatrie1_0.2.13-2_amd64.deb' },
+  { libs: ['libdbus-1-3_1.12.20-2ubuntu4_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/d/dbus/libdbus-1-3_1.12.20-2ubuntu4_amd64.deb' },
+  { libs: ['libdrm2_2.4.110-1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libd/libdrm/libdrm2_2.4.110-1ubuntu1_amd64.deb' },
+  { libs: ['libdrm-common_2.4.110-1ubuntu1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libd/libdrm/libdrm-common_2.4.110-1ubuntu1_all.deb' },
+  { libs: ['libexpat1_2.4.7-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/e/expat/libexpat1_2.4.7-1_amd64.deb' },
+  { libs: ['libffi8_3.4.2-4_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libf/libffi/libffi8_3.4.2-4_amd64.deb' },
+  { libs: ['libfontconfig1_2.13.1-4.2ubuntu5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2ubuntu5_amd64.deb' },
+  { libs: ['libfreetype6_2.11.1+dfsg-1build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/f/freetype/libfreetype6_2.11.1+dfsg-1build1_amd64.deb' },
+  { libs: ['libfribidi0_1.0.8-2ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/f/fribidi/libfribidi0_1.0.8-2ubuntu3_amd64.deb' },
+  { libs: ['libgbm1_22.0.1-1ubuntu2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/m/mesa/libgbm1_22.0.1-1ubuntu2_amd64.deb' },
+  { libs: ['libgcc-s1_12-20220319-1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/gcc-12/libgcc-s1_12-20220319-1ubuntu1_amd64.deb' },
+  { libs: ['libglib2.0-0_2.72.1-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/glib2.0/libglib2.0-0_2.72.1-1_amd64.deb' },
+  { libs: ['libgmp10_6.2.1+dfsg-3ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/gmp/libgmp10_6.2.1+dfsg-3ubuntu1_amd64.deb' },
+  { libs: ['libgnutls30_3.7.3-4ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/gnutls28/libgnutls30_3.7.3-4ubuntu1_amd64.deb' },
+  { libs: ['libgraphite2-3_1.3.14-1build2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/graphite2/libgraphite2-3_1.3.14-1build2_amd64.deb' },
+  { libs: ['libgssapi-krb5-2_1.19.2-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libgssapi-krb5-2_1.19.2-2_amd64.deb' },
+  { libs: ['libharfbuzz0b_2.7.4-1ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1ubuntu3_amd64.deb' },
+  { libs: ['libhogweed6_3.7.3-1build2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/n/nettle/libhogweed6_3.7.3-1build2_amd64.deb' },
+  { libs: ['libidn2-0_2.3.2-2build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libi/libidn2/libidn2-0_2.3.2-2build1_amd64.deb' },
+  { libs: ['libk5crypto3_1.19.2-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libk5crypto3_1.19.2-2_amd64.deb' },
+  { libs: ['libkeyutils1_1.6.1-2ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/k/keyutils/libkeyutils1_1.6.1-2ubuntu3_amd64.deb' },
+  { libs: ['libkrb5-3_1.19.2-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5-3_1.19.2-2_amd64.deb' },
+  { libs: ['libkrb5support0_1.19.2-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5support0_1.19.2-2_amd64.deb' },
+  { libs: ['libmd0_1.0.4-1build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libm/libmd/libmd0_1.0.4-1build1_amd64.deb' },
+  { libs: ['libmount1_2.37.2-4ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/u/util-linux/libmount1_2.37.2-4ubuntu3_amd64.deb' },
+  { libs: ['libnettle8_3.7.3-1build2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/n/nettle/libnettle8_3.7.3-1build2_amd64.deb' },
+  { libs: ['libnspr4_4.32-3build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/n/nspr/libnspr4_4.32-3build1_amd64.deb' },
+  { libs: ['libnss3_3.68.2-0ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/n/nss/libnss3_3.68.2-0ubuntu1_amd64.deb' },
+  { libs: ['libp11-kit0_0.24.0-6build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/p/p11-kit/libp11-kit0_0.24.0-6build1_amd64.deb' },
+  { libs: ['libpango-1.0-0_1.50.6+ds-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/p/pango1.0/libpango-1.0-0_1.50.6+ds-2_amd64.deb' },
+  { libs: ['libpcre2-8-0_10.39-3build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/p/pcre2/libpcre2-8-0_10.39-3build1_amd64.deb' },
+  { libs: ['libpcre3_8.39-13build5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/p/pcre3/libpcre3_8.39-13build5_amd64.deb' },
+  { libs: ['libpixman-1-0_0.40.0-1build4_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/p/pixman/libpixman-1-0_0.40.0-1build4_amd64.deb' },
+  { libs: ['libpng16-16_1.6.37-3build5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libp/libpng1.6/libpng16-16_1.6.37-3build5_amd64.deb' },
+  { libs: ['libselinux1_3.3-1build2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libs/libselinux/libselinux1_3.3-1build2_amd64.deb' },
+  { libs: ['libsqlite3-0_3.37.2-2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/s/sqlite3/libsqlite3-0_3.37.2-2_amd64.deb' },
+  { libs: ['libssl3_3.0.2-0ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3_3.0.2-0ubuntu1_amd64.deb' },
+  { libs: ['libstdc++6_12-20220319-1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/gcc-12/libstdc++6_12-20220319-1ubuntu1_amd64.deb' },
+  { libs: ['libsystemd0_249.11-0ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libsystemd0_249.11-0ubuntu3_amd64.deb' },
+  { libs: ['libtasn1-6_4.18.0-4build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libt/libtasn1-6/libtasn1-6_4.18.0-4build1_amd64.deb' },
+  { libs: ['libthai0_0.1.29-1build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libt/libthai/libthai0_0.1.29-1build1_amd64.deb' },
+  { libs: ['libthai-data_0.1.29-1build1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libt/libthai/libthai-data_0.1.29-1build1_all.deb' },
+  { libs: ['libunistring2_1.0-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libu/libunistring/libunistring2_1.0-1_amd64.deb' },
+  { libs: ['libuuid1_2.37.2-4ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/u/util-linux/libuuid1_2.37.2-4ubuntu3_amd64.deb' },
+  { libs: ['libwayland-server0_1.20.0-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-server0_1.20.0-1_amd64.deb' },
+  { libs: ['libx11-6_1.7.5-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-6_1.7.5-1_amd64.deb' },
+  { libs: ['libx11-data_1.7.5-1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-data_1.7.5-1_all.deb' },
+  { libs: ['libxau6_1.0.9-1build5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxau/libxau6_1.0.9-1build5_amd64.deb' },
+  { libs: ['libxcb1_1.14-3ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb1_1.14-3ubuntu3_amd64.deb' },
+  { libs: ['libxcb-render0_1.14-3ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb-render0_1.14-3ubuntu3_amd64.deb' },
+  { libs: ['libxcb-shm0_1.14-3ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb-shm0_1.14-3ubuntu3_amd64.deb' },
+  { libs: ['libxcomposite1_0.4.5-1build2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcomposite/libxcomposite1_0.4.5-1build2_amd64.deb' },
+  { libs: ['libxdamage1_1.1.5-2build2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxdamage/libxdamage1_1.1.5-2build2_amd64.deb' },
+  { libs: ['libxdmcp6_1.1.3-0ubuntu5_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxdmcp/libxdmcp6_1.1.3-0ubuntu5_amd64.deb' },
+  { libs: ['libxext6_1.3.4-1build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxext/libxext6_1.3.4-1build1_amd64.deb' },
+  { libs: ['libxfixes3_6.0.0-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxfixes/libxfixes3_6.0.0-1_amd64.deb' },
+  { libs: ['libxi6_1.8-1build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxi/libxi6_1.8-1build1_amd64.deb' },
+  { libs: ['libxkbcommon0_1.4.0-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon0_1.4.0-1_amd64.deb' },
+  { libs: ['libxrandr2_1.5.2-1build1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxrandr/libxrandr2_1.5.2-1build1_amd64.deb' },
+  { libs: ['libxrender1_0.9.10-1build4_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxrender/libxrender1_0.9.10-1build4_amd64.deb' },
+  { libs: ['sensible-utils_0.0.17_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/s/sensible-utils/sensible-utils_0.0.17_all.deb' },
+  { libs: ['ucf_3.0043_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/u/ucf/ucf_3.0043_all.deb' },
+  { libs: ['xkb-data_2.33-1_all.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/x/xkeyboard-config/xkb-data_2.33-1_all.deb' },
+  { libs: ['zlib1g_1.2.11.dfsg-2ubuntu9_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9_amd64.deb' },
+];
 let libsAttempted = false;
 
 async function run(
@@ -256,27 +359,25 @@ async function fetchLibsIntoUserDir(missing: [lib: string, pkg: string][]): Prom
   const dir = path.join(os.tmpdir(), 'pe-chrome-libs');
   await fs.mkdir(dir, { recursive: true });
 
-  const pkgs = [...new Set(missing.map(([, pkg]) => pkg))];
-  for (const pkg of pkgs) {
-    const deb = path.join(dir, `${pkg}.deb`);
-    // `apt-get download` resolves the exact version for this release; curl
-    // against a fixed URL is the last resort if apt is unusable.
-    let fetched = await run('apt-get', ['download', pkg], { cwd: dir });
+  // The bundle below is the full dependency closure for Chrome's libraries on
+  // Ubuntu 22.04 (jammy), which is what App Service's Linux image is based
+  // on. Every URL was checked to return 200. Pinning them beats guessing
+  // package names: Ubuntu 24.04 renamed several (libglib2.0-0t64, libcups2t64,
+  // libasound2t64), so a name that exists on one image 404s on the other.
+  const wanted = new Set(missing.map(([lib]) => lib));
+  const needed = CHROME_DEB_BUNDLE.filter(({ libs }) => libs.some((l) => wanted.has(l)));
+
+  for (const { url } of needed) {
+    const name = url.slice(url.lastIndexOf('/') + 1);
+    const deb = path.join(dir, name);
+    const fetched = await run('curl', ['-fsSL', '-o', deb, url]);
     if (!fetched.ok) {
-      fetched = await run('curl', [
-        '-fsSL',
-        '-o',
-        deb,
-        `http://archive.ubuntu.com/ubuntu/pool/main/${pkg.charAt(0)}/${pkg}/${pkg}_amd64.deb`,
-      ]);
-    }
-    if (!fetched.ok) {
-      console.log(`[pdf] could not fetch ${pkg}: ${fetched.out.trim().slice(0, 200)}`);
+      console.log(`[pdf] could not fetch ${name}: ${fetched.out.trim().slice(0, 200)}`);
       continue;
     }
     const unpacked = await run('dpkg-deb', ['-x', deb, dir]);
     if (!unpacked.ok) {
-      console.log(`[pdf] could not unpack ${pkg}: ${unpacked.out.trim().slice(0, 200)}`);
+      console.log(`[pdf] could not unpack ${name}: ${unpacked.out.trim().slice(0, 200)}`);
     }
   }
 
