@@ -142,12 +142,83 @@ export class PdfUnavailableError extends Error {
 }
 
 /**
+ * Shared objects Chrome links against, and the Debian packages that provide
+ * them. Checked with `ldconfig -p` rather than `dpkg -s`: the App Service
+ * image can report a package installed while the library file is missing.
+ */
+const CHROME_LIBS: [lib: string, pkg: string][] = [
+  ['libglib-2.0.so.0', 'libglib2.0-0'],
+  ['libnss3.so', 'libnss3'],
+  ['libatk-1.0.so.0', 'libatk1.0-0'],
+  ['libatk-bridge-2.0.so.0', 'libatk-bridge2.0-0'],
+  ['libcups.so.2', 'libcups2'],
+  ['libdrm.so.2', 'libdrm2'],
+  ['libxkbcommon.so.0', 'libxkbcommon0'],
+  ['libXcomposite.so.1', 'libxcomposite1'],
+  ['libXdamage.so.1', 'libxdamage1'],
+  ['libXfixes.so.3', 'libxfixes3'],
+  ['libXrandr.so.2', 'libxrandr2'],
+  ['libgbm.so.1', 'libgbm1'],
+  ['libpango-1.0.so.0', 'libpango-1.0-0'],
+  ['libcairo.so.2', 'libcairo2'],
+  ['libasound.so.2', 'libasound2'],
+];
+
+let libsAttempted = false;
+
+async function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: string }> {
+  try {
+    const { stdout } = await execFileAsync(cmd, args, { timeout: 120_000 });
+    return { ok: true, out: String(stdout) };
+  } catch (err) {
+    const e = err as { stdout?: string; message?: string };
+    return { ok: false, out: e.stdout ?? e.message ?? '' };
+  }
+}
+
+async function runPrivileged(args: string[]): Promise<{ ok: boolean; out: string }> {
+  const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  return isRoot ? run(args[0]!, args.slice(1)) : run('sudo', args);
+}
+
+/**
+ * Installs Chrome's runtime libraries when they are missing.
+ *
+ * The startup script does this on boot, but it does not always run on App
+ * Service (the wrapper can be skipped or fail before its first echo), and the
+ * failure mode is a silent 500 on every PDF. Doing it here, lazily on the
+ * first render, means PDFs work whichever way the app was started.
+ *
+ * Linux only, best-effort, and at most once per process: the first PDF pays
+ * the apt-get cost, later ones are free.
+ */
+async function ensureChromeLibs(): Promise<void> {
+  if (process.platform !== 'linux' || libsAttempted) return;
+  libsAttempted = true;
+
+  const ldconfig = await run('ldconfig', ['-p']);
+  if (!ldconfig.ok) return;
+
+  const missing = CHROME_LIBS.filter(([lib]) => !ldconfig.out.includes(lib));
+  if (missing.length === 0) return;
+
+  const pkgs = [...new Set(missing.map(([, pkg]) => pkg))];
+  console.log(`[pdf] installing missing Chromium libraries: ${missing.map(([l]) => l).join(', ')}`);
+
+  await runPrivileged(['apt-get', 'update', '-qq']);
+  await runPrivileged(['apt-get', 'install', '-y', '-qq', '--no-install-recommends', ...pkgs]);
+  await runPrivileged(['ldconfig']);
+}
+
+/**
  * @param html Full HTML document. Images must already be data URIs — the
  *             renderer loads from a temp file and must not make network calls.
  */
 export async function renderPdf(html: string): Promise<Buffer> {
   const browser = await findBrowser();
   if (!browser) throw new PdfUnavailableError();
+
+  await ensureChromeLibs();
 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pe-cert-'));
   const htmlPath = path.join(dir, 'certificate.html');
