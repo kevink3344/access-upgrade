@@ -323,28 +323,13 @@ async function ensureChromeLibs(): Promise<void> {
   const missing = CHROME_LIBS.filter(([lib]) => !ldconfig.out.includes(lib));
   if (missing.length === 0) return;
 
-  const pkgs = [...new Set(missing.map(([, pkg]) => pkg))];
-  console.log(`[pdf] installing missing Chromium libraries: ${missing.map(([l]) => l).join(', ')}`);
+  console.log(`[pdf] missing libraries: ${missing.map(([l]) => l).join(', ')}`);
 
-  // apt-get is in /usr/bin, which is on PATH, but the process may not be root
-  // and sudo may be absent; log the outcome so a failed install is visible.
-  const update = await runPrivileged(['apt-get', 'update', '-qq']);
-  if (!update.ok) console.log(`[pdf] apt-get update failed: ${update.out.trim().slice(0, 300)}`);
-  const install = await runPrivileged([
-    'apt-get',
-    'install',
-    '-y',
-    '-qq',
-    '--no-install-recommends',
-    ...pkgs,
-  ]);
-  if (!install.ok) console.log(`[pdf] apt-get install failed: ${install.out.trim().slice(0, 300)}`);
-  await runPrivileged(['ldconfig']);
-
-  // apt-get is not guaranteed to succeed on App Service (no root, or the
-  // package feed is unreachable). Fall back to fetching the .deb files
-  // directly and unpacking them next to the browser, which needs no root.
-  if (!install.ok) await fetchLibsIntoUserDir(missing);
+  // apt-get is not guaranteed to work on App Service: the process may not be
+  // root, the package feed may be unreachable, and the image's package names
+  // may not match the Ubuntu release Chrome was built for. Unpack the pinned
+  // bundle into a temp dir and point the loader at it — no root needed.
+  await fetchLibsIntoUserDir(missing);
 }
 
 /**
@@ -364,10 +349,12 @@ async function fetchLibsIntoUserDir(missing: [lib: string, pkg: string][]): Prom
   // on. Every URL was checked to return 200. Pinning them beats guessing
   // package names: Ubuntu 24.04 renamed several (libglib2.0-0t64, libcups2t64,
   // libasound2t64), so a name that exists on one image 404s on the other.
-  const wanted = new Set(missing.map(([lib]) => lib));
-  const needed = CHROME_DEB_BUNDLE.filter(({ libs }) => libs.some((l) => wanted.has(l)));
-
-  for (const { url } of needed) {
+  //
+  // The whole bundle is fetched, not just the packages named by `missing`:
+  // the closure contains every library Chrome needs, and a partial set would
+  // fail on the next missing object anyway.
+  let fetchedCount = 0;
+  for (const { url } of CHROME_DEB_BUNDLE) {
     const name = url.slice(url.lastIndexOf('/') + 1);
     const deb = path.join(dir, name);
     const fetched = await run('curl', ['-fsSL', '-o', deb, url]);
@@ -375,16 +362,50 @@ async function fetchLibsIntoUserDir(missing: [lib: string, pkg: string][]): Prom
       console.log(`[pdf] could not fetch ${name}: ${fetched.out.trim().slice(0, 200)}`);
       continue;
     }
+    fetchedCount++;
     const unpacked = await run('dpkg-deb', ['-x', deb, dir]);
     if (!unpacked.ok) {
       console.log(`[pdf] could not unpack ${name}: ${unpacked.out.trim().slice(0, 200)}`);
     }
   }
 
-  const libDir = path.join(dir, 'usr', 'lib', 'x86_64-linux-gnu');
-  process.env.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH
-    ? `${libDir}:${process.env.LD_LIBRARY_PATH}`
-    : libDir;
+  // The .deb layout puts shared objects in usr/lib/x86_64-linux-gnu, but
+  // some packages use lib/x86_64-linux-gnu or a subdirectory. Walk the tree
+  // and add every directory that holds a .so, so the loader finds them all.
+  const libDirs = await findLibDirs(dir);
+  const existing = process.env.LD_LIBRARY_PATH;
+  process.env.LD_LIBRARY_PATH = existing
+    ? `${libDirs.join(':')}:${existing}`
+    : libDirs.join(':');
+
+  console.log(
+    `[pdf] unpacked ${fetchedCount}/${CHROME_DEB_BUNDLE.length} libraries; LD_LIBRARY_PATH=${process.env.LD_LIBRARY_PATH}`,
+  );
+}
+
+async function findLibDirs(root: string): Promise<string[]> {
+  const out = new Set<string>();
+
+  async function walk(dir: string, depth: number): Promise<void> {
+    if (depth > 6) return;
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full, depth + 1);
+      } else if (entry.name.includes('.so')) {
+        out.add(dir);
+      }
+    }
+  }
+
+  await walk(root, 0);
+  return [...out];
 }
 
 /**
@@ -422,7 +443,11 @@ export async function renderPdf(html: string): Promise<Buffer> {
     ];
 
     try {
-      await execFileAsync(browser, args, { timeout: 60_000, windowsHide: true });
+      await execFileAsync(browser, args, {
+        timeout: 60_000,
+        windowsHide: true,
+        env: process.env,
+      });
     } catch (err) {
       const e = err as { stderr?: string; message?: string };
       console.error(`[pdf] chromium failed: ${(e.stderr ?? e.message ?? '').trim().slice(0, 500)}`);
