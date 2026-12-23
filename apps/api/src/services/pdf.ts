@@ -166,9 +166,16 @@ const CHROME_LIBS: [lib: string, pkg: string][] = [
 
 let libsAttempted = false;
 
-async function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: string }> {
+async function run(
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string } = {},
+): Promise<{ ok: boolean; out: string }> {
   try {
-    const { stdout, stderr } = await execFileAsync(cmd, args, { timeout: 120_000 });
+    const { stdout, stderr } = await execFileAsync(cmd, args, {
+      timeout: 120_000,
+      cwd: opts.cwd,
+    });
     return { ok: true, out: `${stdout}\n${stderr}` };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; message?: string };
@@ -230,6 +237,53 @@ async function ensureChromeLibs(): Promise<void> {
   ]);
   if (!install.ok) console.log(`[pdf] apt-get install failed: ${install.out.trim().slice(0, 300)}`);
   await runPrivileged(['ldconfig']);
+
+  // apt-get is not guaranteed to succeed on App Service (no root, or the
+  // package feed is unreachable). Fall back to fetching the .deb files
+  // directly and unpacking them next to the browser, which needs no root.
+  if (!install.ok) await fetchLibsIntoUserDir(missing);
+}
+
+/**
+ * Downloads the missing libraries as .deb packages and unpacks them into a
+ * directory the browser process can use via LD_LIBRARY_PATH.
+ *
+ * No root needed: `dpkg-deb -x` works as an unprivileged user, and the Chrome
+ * process inherits LD_LIBRARY_PATH from us. This is the fallback for an App
+ * Service where apt-get is blocked.
+ */
+async function fetchLibsIntoUserDir(missing: [lib: string, pkg: string][]): Promise<void> {
+  const dir = path.join(os.tmpdir(), 'pe-chrome-libs');
+  await fs.mkdir(dir, { recursive: true });
+
+  const pkgs = [...new Set(missing.map(([, pkg]) => pkg))];
+  for (const pkg of pkgs) {
+    const deb = path.join(dir, `${pkg}.deb`);
+    // `apt-get download` resolves the exact version for this release; curl
+    // against a fixed URL is the last resort if apt is unusable.
+    let fetched = await run('apt-get', ['download', pkg], { cwd: dir });
+    if (!fetched.ok) {
+      fetched = await run('curl', [
+        '-fsSL',
+        '-o',
+        deb,
+        `http://archive.ubuntu.com/ubuntu/pool/main/${pkg.charAt(0)}/${pkg}/${pkg}_amd64.deb`,
+      ]);
+    }
+    if (!fetched.ok) {
+      console.log(`[pdf] could not fetch ${pkg}: ${fetched.out.trim().slice(0, 200)}`);
+      continue;
+    }
+    const unpacked = await run('dpkg-deb', ['-x', deb, dir]);
+    if (!unpacked.ok) {
+      console.log(`[pdf] could not unpack ${pkg}: ${unpacked.out.trim().slice(0, 200)}`);
+    }
+  }
+
+  const libDir = path.join(dir, 'usr', 'lib', 'x86_64-linux-gnu');
+  process.env.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH
+    ? `${libDir}:${process.env.LD_LIBRARY_PATH}`
+    : libDir;
 }
 
 /**
