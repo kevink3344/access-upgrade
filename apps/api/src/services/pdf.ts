@@ -168,11 +168,11 @@ let libsAttempted = false;
 
 async function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: string }> {
   try {
-    const { stdout } = await execFileAsync(cmd, args, { timeout: 120_000 });
-    return { ok: true, out: String(stdout) };
+    const { stdout, stderr } = await execFileAsync(cmd, args, { timeout: 120_000 });
+    return { ok: true, out: `${stdout}\n${stderr}` };
   } catch (err) {
-    const e = err as { stdout?: string; message?: string };
-    return { ok: false, out: e.stdout ?? e.message ?? '' };
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    return { ok: false, out: `${e.stdout ?? ''}\n${e.stderr ?? ''}\n${e.message ?? ''}` };
   }
 }
 
@@ -196,8 +196,19 @@ async function ensureChromeLibs(): Promise<void> {
   if (process.platform !== 'linux' || libsAttempted) return;
   libsAttempted = true;
 
-  const ldconfig = await run('ldconfig', ['-p']);
-  if (!ldconfig.ok) return;
+  // ldconfig lives in sbin, which is not always on the PATH App Service gives
+  // a Node process. Try it directly, then the usual locations.
+  let ldconfig = await run('ldconfig', ['-p']);
+  if (!ldconfig.ok) {
+    for (const p of ['/sbin/ldconfig', '/usr/sbin/ldconfig', '/bin/ldconfig']) {
+      ldconfig = await run(p, ['-p']);
+      if (ldconfig.ok) break;
+    }
+  }
+  if (!ldconfig.ok) {
+    console.log(`[pdf] could not run ldconfig: ${ldconfig.out.trim().slice(0, 200)}`);
+    return;
+  }
 
   const missing = CHROME_LIBS.filter(([lib]) => !ldconfig.out.includes(lib));
   if (missing.length === 0) return;
@@ -205,8 +216,19 @@ async function ensureChromeLibs(): Promise<void> {
   const pkgs = [...new Set(missing.map(([, pkg]) => pkg))];
   console.log(`[pdf] installing missing Chromium libraries: ${missing.map(([l]) => l).join(', ')}`);
 
-  await runPrivileged(['apt-get', 'update', '-qq']);
-  await runPrivileged(['apt-get', 'install', '-y', '-qq', '--no-install-recommends', ...pkgs]);
+  // apt-get is in /usr/bin, which is on PATH, but the process may not be root
+  // and sudo may be absent; log the outcome so a failed install is visible.
+  const update = await runPrivileged(['apt-get', 'update', '-qq']);
+  if (!update.ok) console.log(`[pdf] apt-get update failed: ${update.out.trim().slice(0, 300)}`);
+  const install = await runPrivileged([
+    'apt-get',
+    'install',
+    '-y',
+    '-qq',
+    '--no-install-recommends',
+    ...pkgs,
+  ]);
+  if (!install.ok) console.log(`[pdf] apt-get install failed: ${install.out.trim().slice(0, 300)}`);
   await runPrivileged(['ldconfig']);
 }
 
@@ -244,7 +266,13 @@ export async function renderPdf(html: string): Promise<Buffer> {
       `file:///${htmlPath.replace(/\\/g, '/')}`,
     ];
 
-    await execFileAsync(browser, args, { timeout: 60_000, windowsHide: true });
+    try {
+      await execFileAsync(browser, args, { timeout: 60_000, windowsHide: true });
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string };
+      console.error(`[pdf] chromium failed: ${(e.stderr ?? e.message ?? '').trim().slice(0, 500)}`);
+      throw err;
+    }
 
     return await fs.readFile(pdfPath);
   } finally {
