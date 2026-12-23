@@ -172,11 +172,9 @@ interface ChromeDeb {
 }
 
 /**
- * Chrome's runtime libraries and their dependency closure for Ubuntu 22.04
- * (jammy), the base of the App Service Linux image. Every URL was checked to
- * return 200. Pinned versions beat guessing package names: Ubuntu 24.04 renamed
- * several (libglib2.0-0t64, libcups2t64, libasound2t64), so a name that exists
- * on one image 404s on the other.
+ * Chrome's supporting runtime libraries pinned from Ubuntu 22.04 (jammy).
+ * Do not bundle libc6: its older glibc can shadow the host's newer glibc via
+ * LD_LIBRARY_PATH and break host libraries that require newer GLIBC symbols.
  */
 const CHROME_DEB_BUNDLE: ChromeDeb[] = [
   { libs: ['coreutils_8.32-4.1ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/c/coreutils/coreutils_8.32-4.1ubuntu1_amd64.deb' },
@@ -197,7 +195,6 @@ const CHROME_DEB_BUNDLE: ChromeDeb[] = [
   { libs: ['libblkid1_2.37.2-4ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/u/util-linux/libblkid1_2.37.2-4ubuntu3_amd64.deb' },
   { libs: ['libbrotli1_1.0.9-2build6_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/b/brotli/libbrotli1_1.0.9-2build6_amd64.deb' },
   { libs: ['libbsd0_0.11.5-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libb/libbsd/libbsd0_0.11.5-1_amd64.deb' },
-  { libs: ['libc6_2.35-0ubuntu3_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.35-0ubuntu3_amd64.deb' },
   { libs: ['libcairo2_1.16.0-5ubuntu2_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/c/cairo/libcairo2_1.16.0-5ubuntu2_amd64.deb' },
   { libs: ['libcom-err2_1.46.5-2ubuntu1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/e/e2fsprogs/libcom-err2_1.46.5-2ubuntu1_amd64.deb' },
   { libs: ['libcrypt1_4.4.27-1_amd64.deb'], url: 'http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcrypt/libcrypt1_4.4.27-1_amd64.deb' },
@@ -341,14 +338,13 @@ async function ensureChromeLibs(): Promise<void> {
  * Service where apt-get is blocked.
  */
 async function fetchLibsIntoUserDir(missing: [lib: string, pkg: string][]): Promise<void> {
-  const dir = path.join(os.tmpdir(), 'pe-chrome-libs');
+  // Use a fresh cache name so deployments cannot reuse libc extracted by the
+  // previous bundle, which included Ubuntu 22.04's older libc6.
+  const dir = path.join(os.tmpdir(), 'pe-chrome-libs-host-glibc');
   await fs.mkdir(dir, { recursive: true });
 
-  // The bundle below is the full dependency closure for Chrome's libraries on
-  // Ubuntu 22.04 (jammy), which is what App Service's Linux image is based
-  // on. Every URL was checked to return 200. Pinning them beats guessing
-  // package names: Ubuntu 24.04 renamed several (libglib2.0-0t64, libcups2t64,
-  // libasound2t64), so a name that exists on one image 404s on the other.
+  // The bundle pins supporting libraries from Ubuntu 22.04. The host supplies
+  // libc6, since its system libraries may require a newer GLIBC version.
   //
   // The whole bundle is fetched, not just the packages named by `missing`:
   // the closure contains every library Chrome needs, and a partial set would
