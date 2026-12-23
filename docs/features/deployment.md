@@ -109,6 +109,12 @@ provisioned by the pipeline:
 | Chromium binary | Deploy workflow: `npx puppeteer browsers install chrome` into `.cache/puppeteer` | The app searches that cache when no system browser exists |
 | Runtime libraries | `scripts/startup.sh`, run on the host at boot | `apt-get` must run on the machine that runs the app, not the build runner |
 
+The startup script checks for the shared objects Chrome actually links against
+(`ldconfig -p`, e.g. `libglib-2.0.so.0`), not apt package names: the image can
+report a package installed while the library file is absent, in which case
+Chrome exits with `error while loading shared libraries` and every PDF request
+returns 500. The check and install list include `libglib2.0-0` explicitly.
+
 **Startup Command** must therefore be `bash startup.sh`, not `npm start`. The
 wrapper installs the libraries (best-effort), then `exec`s `node dist/server.js`.
 It is set under **Configuration → Stack → Settings**.
